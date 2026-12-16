@@ -946,6 +946,10 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		let inset = UIEdgeInsets(top: startsWithCode ? 16 + NoteStyler.codeTop : 16, left: side, bottom: 120, right: side)
 		if textContainerInset != inset { textContainerInset = inset }
 		super.layoutSubviews()
+		// A note given before the first layout keeps the height of an empty one, and cannot be
+		// scrolled.
+		let height = (textLayoutManager?.usageBoundsForTextContainer.height ?? 0) + inset.top + inset.bottom
+		if contentSize.height < height - 1 { contentSize.height = height }
 		placeObjects()
 		updateChrome()
 		if menu != nil { placeMenu() }

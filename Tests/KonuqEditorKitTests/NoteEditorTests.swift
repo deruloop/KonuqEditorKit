@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import KonuqEditorKit
 
@@ -768,6 +769,36 @@ final class NoteEditorTests: XCTestCase {
 		XCTAssertTrue(html.contains("<h1>Trip</h1><p>Go <strong>now</strong> to <a href=\"https://a.b\">site</a></p><ul><li>one</li><ul><li>☑ two</li></ul></ul><table>"), html)
 		XCTAssertNotNil(item["public.rtf"])
 		XCTAssertEqual(NoteClipboard.item(markdown: note, text: view.textStorage, format: .markdown)["public.utf8-plain-text"] as? String, note)
+	}
+
+	func testReadsTheBlocksOfANote() {
+		let parts = NotePart.parts(of: "# Trip\nGo **now** to [📍 Roma](https://maps.apple.com/?q=Roma)\\\nlater\n1. one\n    - [x] two\n2. three\n\n```swift\nlet a = 1\n```\n![Sea \\] view](media:a.jpg \"50%\") ![](media:b.mov)\n---\n> said\n| a | b |\n| --- | --- |\n| 1 | x<br>y |")
+		XCTAssertEqual(parts.map(\.kind), [
+			.heading(1), .text, .numbered(1), .checkbox(true), .numbered(2), .text, .code(language: "swift"),
+			.photos([.init(reference: "media:a.jpg", caption: "Sea ] view"), .init(reference: "media:b.mov")], width: 0.5),
+			.divider, .quote, .table([["a", "b"], ["1", "x\ny"]])
+		])
+		XCTAssertEqual(parts[1].runs, [
+			.init("Go "), .init("now", isBold: true), .init(" to "), .init("📍 Roma", link: "https://maps.apple.com/?q=Roma"), .init("\nlater")
+		])
+		XCTAssertEqual(parts[3].level, 1)
+		guard case .photos(let photos, _) = parts[7].kind else { return XCTFail() }
+		XCTAssertEqual(photos.map(\.isVideo), [false, true])
+		XCTAssertEqual(parts.plainText, "Trip\nGo now to 📍 Roma\nlater\n1. one\n    ☑ two\n2. three\n\nlet a = 1\n---\nsaid\na\tb\n1\tx y")
+		XCTAssertEqual(NotePart.runs(of: "1. a **b** \\#c"), [.init("1. a "), .init("b", isBold: true), .init(" #c")])
+	}
+
+	/// A host gives the note before the editor is on screen.
+	@MainActor func testScrollsANoteLoadedBeforeItIsShown() {
+		let model = NoteEditorModel()
+		model.load("# Title\n" + (1...60).map { "Line \($0)" }.joined(separator: "\n") + "\n![](media:a.jpg) ![](media:b.jpg)\nend")
+		let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+		let host = UIHostingController(rootView: NoteEditor(model))
+		window.rootViewController = host
+		window.isHidden = false
+		window.layoutIfNeeded()
+		RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+		XCTAssertGreaterThan(model.textView.contentSize.height, 1500)
 	}
 
 	// MARK: Languages

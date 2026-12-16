@@ -63,6 +63,8 @@ struct NoteScreen: View {
 }
 ```
 
+Buttons drawn over the bottom of the note go with `NoteEditor(editor, bottomInset:)`: text runs under them, and the line being written stays above.
+
 Reading `markdown` writes the whole note out. An app that saves to disk can wait for a pause in typing first.
 
 [`Examples/EditorPrototype`](Examples/EditorPrototype) is a small app with the editor in it, and the UI tests.
@@ -96,6 +98,15 @@ Photos on one line are a carousel. The percentage is the width of one photo, lef
 | `onLinkToNote` | Adds "Link to note" to the menus: show a picker, then call `insert` with the link |
 | `onSendBlocks` | Adds "Send to another note" to the menus, and gives the markdown to send |
 | `onRequestPhotos`, `onRequestPlace` | Replace the editor's own photo and place sheets |
+
+### Reading a note without the editor
+
+`NotePart.parts(of:)` gives the blocks of a note, for a preview, an export or a notification. Each has its kind, its nesting and its words in runs that say what is bold or a link. `plainText` on the array is the note without marks.
+
+```swift
+let parts = NotePart.parts(of: note)
+let title = parts.first { !$0.text.isEmpty }?.text
+```
 
 ### Media
 

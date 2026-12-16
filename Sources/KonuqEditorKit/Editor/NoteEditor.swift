@@ -91,23 +91,30 @@ public final class NoteEditorModel: ObservableObject {
 public struct NoteEditor: View {
 	private let model: NoteEditorModel
 	private let focusesOnAppear: Bool
+	private let bottomInset: CGFloat
 
-	public init(_ model: NoteEditorModel, focusesOnAppear: Bool = false) {
+	/// - Parameter bottomInset: The height of what the host draws over the bottom of the note.
+	///   Text runs under it, and the line being written stays above it.
+	public init(_ model: NoteEditorModel, focusesOnAppear: Bool = false, bottomInset: CGFloat = 0) {
 		self.model = model
 		self.focusesOnAppear = focusesOnAppear
+		self.bottomInset = bottomInset
 	}
 
-	public var body: some View { Representable(model: model, focusesOnAppear: focusesOnAppear) }
+	public var body: some View { Representable(model: model, focusesOnAppear: focusesOnAppear, bottomInset: bottomInset) }
 
 	private struct Representable: UIViewRepresentable {
 		let model: NoteEditorModel
 		let focusesOnAppear: Bool
+		let bottomInset: CGFloat
 
 		func makeUIView(context: Context) -> NoteEditorView {
 			if focusesOnAppear { model.focus() }
 			return NoteEditorView(model.textView)
 		}
 
-		func updateUIView(_ view: NoteEditorView, context: Context) {}
+		func updateUIView(_ view: NoteEditorView, context: Context) {
+			if view.text.contentInset.bottom != bottomInset { view.text.contentInset.bottom = bottomInset }
+		}
 	}
 }
