@@ -31,6 +31,25 @@ final class ReadmeExampleTests: XCTestCase {
 		_ = NoteScreen().body
 	}
 
+	/// The "Photos from this day" options shown in the README.
+	@MainActor
+	func testPhotosByDayOptions() {
+		let editor = BlocksEditorShellModel()
+		editor.noteDate = Date()
+		let previous = KonuqEditor.suggestsPhotosByDay
+		KonuqEditor.suggestsPhotosByDay = false
+		KonuqEditor.suggestsPhotosByDay = previous
+		XCTAssertNotNil(editor.noteDate)
+	}
+
+	@MainActor
+	func testTagSuggestionOptions() {
+		let editor = BlocksEditorShellModel()
+		editor.knownTags = ["idea", "travel", "recipes"]
+		let count = editor.knownTags.count
+		XCTAssertEqual(count, 3)
+	}
+
 	/// Snapshots written before captions existed have no `caption` key and still decode.
 	func testImageSnapshotWithoutCaptionDecodes() throws {
 		let json = #"[{"id":"a","kind":{"image":{"reference":"media:a.jpg","displayStyle":"medium"}},"position":0}]"#

@@ -26,6 +26,23 @@ final class BlocksEditorTextView: UITextView {
 	override var keyCommands: [UIKeyCommand]? {
 		var commands: [UIKeyCommand] = []
 
+		// Mac tag suggestions: ↑ ↓ move, Tab or Return complete, Esc closes. They
+		// replace the arrow keys' block-to-block moves while the list is open.
+		let showsTagSuggestions = isMacRuntime() && (ownerCell?.tagSuggestions.isEmpty == false)
+		if showsTagSuggestions {
+			let tagCommands = [
+				UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: [], action: #selector(handleTagSuggestionUp)),
+				UIKeyCommand(input: UIKeyCommand.inputDownArrow, modifierFlags: [], action: #selector(handleTagSuggestionDown)),
+				UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(handleTagSuggestionAccept)),
+				UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(handleTagSuggestionAccept)),
+				UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(handleTagSuggestionDismiss)),
+			]
+			for command in tagCommands {
+				if #available(iOS 15.0, *) { command.wantsPriorityOverSystemBehavior = true }
+			}
+			commands.append(contentsOf: tagCommands)
+		}
+
 		let bold = UIKeyCommand(input: "b", modifierFlags: .command, action: #selector(handleCommandBold))
 		bold.discoverabilityTitle = L.t("editor.bold")
 		if #available(iOS 15.0, *) { bold.wantsPriorityOverSystemBehavior = true }
@@ -76,7 +93,7 @@ final class BlocksEditorTextView: UITextView {
 			commands.append(paragraphBlock)
 
 			let sel = selectedRange
-			if sel.length == 0 {
+			if sel.length == 0, showsTagSuggestions == false {
 				if sel.location == 0 {
 					let up = UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: [], action: #selector(handleUpArrow))
 					if #available(iOS 15.0, *) { up.wantsPriorityOverSystemBehavior = true }
@@ -147,25 +164,26 @@ final class BlocksEditorTextView: UITextView {
 			cell.applyLink(url: url, to: selectedRange)
 			return
 		}
+		// A paste is a step of its own, not part of the typing around it.
+		ownerCell?.delegate?.blockCellWillPaste()
 		super.paste(sender)
+		ownerCell?.delegate?.blockCellWillPaste()
 	}
 
-	/// Text-level undo first (typing inside a block), then the document's structural
-	/// undo — merges, splits, deletes and pastes can't be expressed as text edits.
+	/// The note's one undo history. The text view's own can't be used: every pass that
+	/// restyles tags, links or checkboxes assigns `attributedText`, which empties it.
+	/// Handing out the note's here makes the system gestures (three-finger swipe,
+	/// shake) and the Mac's Edit menu act on the same history as ⌘Z.
+	override var undoManager: UndoManager? {
+		ownerCell?.delegate?.editorUndoManager ?? super.undoManager
+	}
+
 	@objc private func handleUndoCommand() {
-		if let manager = undoManager, manager.canUndo {
-			manager.undo()
-			return
-		}
 		guard let cell = ownerCell else { return }
 		cell.delegate?.blockCellRequestsDocumentUndo(cell)
 	}
 
 	@objc private func handleRedoCommand() {
-		if let manager = undoManager, manager.canRedo {
-			manager.redo()
-			return
-		}
 		guard let cell = ownerCell else { return }
 		cell.delegate?.blockCellRequestsDocumentRedo(cell)
 	}
@@ -178,10 +196,14 @@ final class BlocksEditorTextView: UITextView {
 	@objc private func handleCommandMakeHeaderBlock() { ownerCell?.applyBlockStyleCommand(.description) }
 	@objc private func handleCommandMakeParagraphBlock() { ownerCell?.applyBlockStyleCommand(.heading3) }
 	@objc private func handleUpArrow() { ownerCell?.requestMoveFocusUp() }
+	@objc private func handleTagSuggestionUp() { ownerCell?.moveTagHighlight(by: -1) }
+	@objc private func handleTagSuggestionDown() { ownerCell?.moveTagHighlight(by: 1) }
+	@objc private func handleTagSuggestionAccept() { ownerCell?.acceptHighlightedTag() }
+	@objc private func handleTagSuggestionDismiss() { ownerCell?.dismissTagSuggestions() }
 	@objc private func handleDownArrow() { ownerCell?.requestMoveFocusDown() }
 
 	override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-		guard isMacRuntime() else {
+		guard isMacRuntime(), ownerCell?.tagSuggestions.isEmpty != false else {
 			super.pressesBegan(presses, with: event)
 			return
 		}
@@ -237,8 +259,12 @@ protocol BlockCellDelegate: AnyObject {
 	/// Mac runtime: the cell hands its accessory bar over to be docked at the bottom
 	/// of the editor pane (inputAccessoryView would span the whole window there).
 	func blockCell(_ cell: BlockCell, dockAccessory accessory: UIView)
-	/// ⌘Z / ⇧⌘Z while editing, once the text view's own undo stack is exhausted:
-	/// structural edits (merge, split, delete, paste) live on the document.
+	/// The note's undo history: typing and structural edits (merge, split, delete,
+	/// paste, move) on one timeline.
+	var editorUndoManager: UndoManager { get }
+	/// Closes the current run of typing, so what comes next is its own undo step.
+	func blockCellWillPaste()
+	/// ⌘Z / ⇧⌘Z while editing.
 	func blockCellRequestsDocumentUndo(_ cell: BlockCell)
 	func blockCellRequestsDocumentRedo(_ cell: BlockCell)
 	func blockCell(_ cell: BlockCell, didChangeInlineTypingModeBold isBold: Bool, italic isItalic: Bool)
@@ -250,6 +276,12 @@ protocol BlockCellDelegate: AnyObject {
 	/// is a single empty block. Once a second block exists the user has clearly
 	/// started, and an empty first row must not keep inviting them to.
 	var editorShowsPlaceholder: Bool { get }
+	/// Tags to offer while `query` follows a "#" at the caret. `localTags` are the
+	/// other tags already in this block.
+	func blockCell(_ cell: BlockCell, tagSuggestionsFor query: String, localTags: [String]) -> [String]
+	/// Mac: show the suggestions near `caretRect` (text view coordinates); an empty
+	/// list hides them.
+	func blockCell(_ cell: BlockCell, showTagSuggestions tags: [String], highlighted: Int, caretRect: CGRect)
 }
 
 protocol BlockSelectableCell: AnyObject {
@@ -394,8 +426,8 @@ final class BlockCell: UITableViewCell, UITextViewDelegate, UITextDropDelegate, 
         NSLayoutConstraint.activate([
             cardView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 1),
             cardView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -1),
-            cardView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 12),
-            cardView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12)
+            cardView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: EditorRowMetrics.sideMargin),
+            cardView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -EditorRowMetrics.sideMargin)
         ])
         
         cardView.layer.cornerRadius = 12
@@ -589,6 +621,9 @@ final class BlockCell: UITableViewCell, UITextViewDelegate, UITextDropDelegate, 
         if isMacRuntimeHost() == false {
             textView.inputAccessoryView = keyboardAccessoryView
         }
+		keyboardAccessoryView.onPickTag = { [weak self] tag in
+			self?.completeTag(tag)
+		}
         self.keyboardAccessoryView = keyboardAccessoryView
 
 		let nc = NotificationCenter.default
@@ -625,7 +660,10 @@ final class BlockCell: UITableViewCell, UITextViewDelegate, UITextDropDelegate, 
     }
     
     func configure(blockId: String, text: NSAttributedString, style: TextStyle, isFirstBlock: Bool) {
-        if self.blockId != blockId { clearEnforcedSelection() }
+        if self.blockId != blockId {
+			clearEnforcedSelection()
+			if tagSuggestions.isEmpty == false { showTagSuggestions([]) }
+		}
         self.blockId = blockId
         self.style = style
         self.isFirstBlock = isFirstBlock
@@ -686,6 +724,7 @@ final class BlockCell: UITableViewCell, UITextViewDelegate, UITextDropDelegate, 
         updateKeyboardAccessoryState()
 		updateAutocapitalizationForTagContext()
         delegate?.blockCell(self, didChangeText: textView.attributedText)
+		updateTagSuggestions()
     }
 
     // Suppress the text view's built-in link opening. Links are routed through our own tap
@@ -734,6 +773,8 @@ final class BlockCell: UITableViewCell, UITextViewDelegate, UITextDropDelegate, 
         if keyboardAccessoryView != nil, isMacRuntimeHost() == false {
             textView.inputAccessoryView = nil
         }
+		dismissedTagStart = nil
+		if tagSuggestions.isEmpty == false { showTagSuggestions([]) }
 		if isApplyingInlineTagAttributes { return }
 		if isApplyingInlineLinkAttributes { return }
 		if isApplyingInlineChecklistAttributes { return }
@@ -781,6 +822,7 @@ final class BlockCell: UITableViewCell, UITextViewDelegate, UITextDropDelegate, 
 		if isApplyingInlineLinkAttributes { return }
 		if isApplyingBaseTextAttributes { return }
 		updateAutocapitalizationForTagContext()
+		updateTagSuggestions()
 		// Markdown links are left literal while the caret is inside them; the moment
 		// the caret moves out (a tap elsewhere, arrow keys) they must become links
 		// without waiting for the next keystroke.
@@ -1105,6 +1147,11 @@ final class BlockCell: UITableViewCell, UITextViewDelegate, UITextDropDelegate, 
 		default:
 			return scaled(UIFont.appDMSans(size: 17, weight: .regular), textStyle: .body)
 		}
+	}
+
+	/// The middle of the first line of text, from the top of the row.
+	var firstLineCenterY: CGFloat {
+		7 + resolvedBaseFontForCurrentStyle().lineHeight / 2
 	}
 
 	private func applyManualInsert(text: String, range: NSRange) {
@@ -2126,6 +2173,13 @@ final class BlockCell: UITableViewCell, UITextViewDelegate, UITextDropDelegate, 
 		return Int(hash % 6) + 1
 	}
 
+	/// The host's own colors for the tag, or the theme's palette by a hash of its name.
+	static func tagStyle(for tag: String) -> (background: UIColor, text: UIColor) {
+		if let style = KonuqEditor.theme.tagStyle?(tag) { return style }
+		let background = tagColor(for: tag)
+		return (background, tagTextColor(for: background))
+	}
+
 	private static func tagColor(for tag: String) -> UIColor {
 		let colors = KonuqEditor.theme.tagColors
 		guard !colors.isEmpty else { return UIColor.secondarySystemBackground }
@@ -2238,6 +2292,116 @@ final class BlockCell: UITableViewCell, UITextViewDelegate, UITextDropDelegate, 
 		return false
 	}
 
+	// MARK: Tag suggestions
+
+	/// Tags offered for the one being typed; empty when the caret is not in a tag.
+	private(set) var tagSuggestions: [String] = []
+	/// Mac: the suggestion Tab or Return completes.
+	private var highlightedTagIndex = 0
+	/// Where the "#" sits of a tag whose suggestions Esc closed: they stay closed
+	/// until the caret leaves that tag.
+	private var dismissedTagStart: Int?
+
+	/// The tag at the caret: where its "#" is, and where its text ends (the caret,
+	/// or further when the caret sits inside a word).
+	private func tagAtCaret() -> (hash: Int, end: Int)? {
+		guard isCaretInTag() else { return nil }
+		let ns = textView.attributedText.string as NSString
+		let caret = min(textView.selectedRange.location, ns.length)
+		var hash = caret
+		while hash > 0 {
+			let range = ns.rangeOfComposedCharacterSequence(at: hash - 1)
+			hash = range.location
+			if ns.substring(with: range) == "#" { break }
+		}
+		var end = caret
+		while end < ns.length {
+			let range = ns.rangeOfComposedCharacterSequence(at: end)
+			guard BlockCell.isTagBodyCharacter(ns.substring(with: range)) else { break }
+			end = NSMaxRange(range)
+		}
+		return (hash, end)
+	}
+
+	func updateTagSuggestions() {
+		var tags: [String] = []
+		let tag = textView.isFirstResponder && textView.markedTextRange == nil && isSelectionMode == false
+			? tagAtCaret() : nil
+		if let tag {
+			if dismissedTagStart != tag.hash {
+				dismissedTagStart = nil
+				let ns = textView.attributedText.string as NSString
+				let caret = min(textView.selectedRange.location, ns.length)
+				let query = ns.substring(with: NSRange(location: tag.hash + 1, length: max(0, caret - tag.hash - 1)))
+				let local = TagSuggester.tags(in: ns as String, skipping: NSRange(location: tag.hash, length: 0))
+				tags = delegate?.blockCell(self, tagSuggestionsFor: query, localTags: local) ?? []
+			}
+		} else {
+			dismissedTagStart = nil
+		}
+		if tags != tagSuggestions { highlightedTagIndex = 0 }
+		showTagSuggestions(tags)
+	}
+
+	private func showTagSuggestions(_ tags: [String]) {
+		tagSuggestions = tags
+		if isMacRuntimeHost() {
+			var caret = CGRect.zero
+			if let position = textView.selectedTextRange?.end {
+				caret = textView.caretRect(for: position)
+			}
+			delegate?.blockCell(self, showTagSuggestions: tags, highlighted: highlightedTagIndex, caretRect: caret)
+		} else {
+			keyboardAccessoryView?.setTagSuggestions(tags)
+		}
+	}
+
+	/// Mac: the table scrolled, so the list follows the caret.
+	func refreshTagSuggestionsPosition() {
+		guard tagSuggestions.isEmpty == false else { return }
+		showTagSuggestions(tagSuggestions)
+	}
+
+	func moveTagHighlight(by step: Int) {
+		guard tagSuggestions.isEmpty == false else { return }
+		highlightedTagIndex = (highlightedTagIndex + step + tagSuggestions.count) % tagSuggestions.count
+		showTagSuggestions(tagSuggestions)
+	}
+
+	func acceptHighlightedTag() {
+		guard tagSuggestions.indices.contains(highlightedTagIndex) else { return }
+		completeTag(tagSuggestions[highlightedTagIndex])
+	}
+
+	func dismissTagSuggestions() {
+		dismissedTagStart = tagAtCaret()?.hash
+		showTagSuggestions([])
+	}
+
+	/// Replaces the tag at the caret with `tag` and a space. It goes through
+	/// `replace(_:withText:)`, the same path as typing: the block's fonts and
+	/// inline styles, the undo stack and the note's save all see a normal edit.
+	func completeTag(_ tag: String) {
+		guard let current = tagAtCaret() else { return }
+		let ns = textView.attributedText.string as NSString
+		let replaced = NSRange(location: current.hash + 1, length: current.end - current.hash - 1)
+		let followedBySpace: Bool = {
+			guard current.end < ns.length else { return false }
+			let next = ns.substring(with: ns.rangeOfComposedCharacterSequence(at: current.end))
+			return next.rangeOfCharacter(from: .whitespacesAndNewlines) != nil
+		}()
+		guard let start = textView.position(from: textView.beginningOfDocument, offset: replaced.location),
+			  let end = textView.position(from: start, offset: replaced.length),
+			  let range = textView.textRange(from: start, to: end) else { return }
+		textView.replace(range, withText: followedBySpace ? tag : tag + " ")
+		if followedBySpace {
+			// Step over the space that was already there.
+			let after = replaced.location + (tag as NSString).length + 1
+			textView.selectedRange = NSRange(location: min(after, textView.attributedText.length), length: 0)
+		}
+		updateTagSuggestions()
+	}
+
 	private static func isTagWordCharacter(_ character: String) -> Bool {
 		character.unicodeScalars.contains { scalar in
 			scalar == "_" || CharacterSet.letters.contains(scalar) || CharacterSet.decimalDigits.contains(scalar)
@@ -2296,8 +2460,7 @@ final class BlockCell: UITableViewCell, UITextViewDelegate, UITextDropDelegate, 
 				return !isCursorInsideTag
 			}()
 
-			let color = BlockCell.tagColor(for: tag)
-			let textColor = BlockCell.tagTextColor(for: color)
+			let (color, textColor) = BlockCell.tagStyle(for: tag)
 			if isFinal {
 				updated.addAttribute(.backgroundColor, value: color.withAlphaComponent(0.80), range: full)
 			} else {
@@ -2341,6 +2504,11 @@ final class KeyboardActionAccessoryView: UIInputView {
     private let blurView = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
     private let scrollView = UIScrollView()
     private let stackView = UIStackView()
+	/// While a tag is typed its suggestions take the place of the buttons.
+	private let tagScrollView = UIScrollView()
+	private let tagStackView = UIStackView()
+	private var shownTags: [String] = []
+	var onPickTag: ((String) -> Void)?
 
     private let hashButton = UIButton(type: .system)
     private let boldButton = UIButton(type: .system)
@@ -2440,6 +2608,33 @@ final class KeyboardActionAccessoryView: UIInputView {
         stackView.alignment = .center
         stackView.spacing = 4
 
+		blurView.contentView.addSubview(tagScrollView)
+		tagScrollView.translatesAutoresizingMaskIntoConstraints = false
+		NSLayoutConstraint.activate([
+			tagScrollView.topAnchor.constraint(equalTo: scrollView.topAnchor),
+			tagScrollView.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
+			tagScrollView.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
+			tagScrollView.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor)
+		])
+		tagScrollView.showsHorizontalScrollIndicator = false
+		tagScrollView.alwaysBounceHorizontal = true
+		tagScrollView.contentInset = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
+		tagScrollView.contentInsetAdjustmentBehavior = .never
+		tagScrollView.isHidden = true
+		tagScrollView.accessibilityIdentifier = "editor.tagSuggestions"
+		tagScrollView.addSubview(tagStackView)
+		tagStackView.translatesAutoresizingMaskIntoConstraints = false
+		NSLayoutConstraint.activate([
+			tagStackView.topAnchor.constraint(equalTo: tagScrollView.contentLayoutGuide.topAnchor),
+			tagStackView.bottomAnchor.constraint(equalTo: tagScrollView.contentLayoutGuide.bottomAnchor),
+			tagStackView.leadingAnchor.constraint(equalTo: tagScrollView.contentLayoutGuide.leadingAnchor),
+			tagStackView.trailingAnchor.constraint(equalTo: tagScrollView.contentLayoutGuide.trailingAnchor),
+			tagStackView.heightAnchor.constraint(equalTo: tagScrollView.frameLayoutGuide.heightAnchor)
+		])
+		tagStackView.axis = .horizontal
+		tagStackView.alignment = .center
+		tagStackView.spacing = 8
+
 		configureButton(mediaButton, title: nil, systemImageName: "photo.on.rectangle", action: #selector(didTapMedia))
 		configureButton(pasteButton, title: nil, systemImageName: "doc.on.clipboard", action: #selector(didTapPaste))
         configureButton(hashButton, title: "#", systemImageName: nil, action: #selector(didTapHash))
@@ -2451,6 +2646,7 @@ final class KeyboardActionAccessoryView: UIInputView {
 		configureButton(checkboxButton, title: nil, systemImageName: "checkmark.square", action: #selector(didTapCheckbox))
 		configureButton(dividerButton, title: nil, systemImageName: "minus", action: #selector(didTapDivider))
 		configureButton(trailingButton, title: nil, systemImageName: "drop", action: #selector(didTapTrailingAction))
+		trailingButton.accessibilityIdentifier = "editor.linkToNote"
 		configureButton(locationButton, title: nil, systemImageName: "mappin.and.ellipse", action: #selector(didTapLocation))
 
         let base = UIFont.appSpaceGrotesk(size: 20, weight: .semibold)
@@ -2543,6 +2739,26 @@ final class KeyboardActionAccessoryView: UIInputView {
     ) -> CGSize {
         CGSize(width: targetSize.width, height: 50)
     }
+
+	/// Shows `tags` as chips in place of the buttons; an empty list brings the
+	/// buttons back.
+	func setTagSuggestions(_ tags: [String]) {
+		guard tags != shownTags else { return }
+		let wasShowing = shownTags.isEmpty == false
+		shownTags = tags
+		tagStackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
+		for tag in tags {
+			tagStackView.addArrangedSubview(TagSuggestionChip.make(tag: tag) { [weak self] picked in
+				self?.onPickTag?(picked)
+			})
+		}
+		let showing = tags.isEmpty == false
+		tagScrollView.isHidden = !showing
+		scrollView.isHidden = showing
+		if showing, wasShowing == false {
+			tagScrollView.contentOffset = CGPoint(x: -tagScrollView.contentInset.left, y: 0)
+		}
+	}
 
     func setState(isBoldSelected: Bool, isItalicSelected: Bool, isFormattingEnabled: Bool, isLinkEnabled: Bool, isPasteEnabled: Bool, isCodeBlockEnabled: Bool, isCheckboxEnabled: Bool, isDividerEnabled: Bool) {
         boldButton.isEnabled = isFormattingEnabled
@@ -3141,4 +3357,16 @@ private extension BlockCell {
 func isMacRuntimeHost() -> Bool {
 	if #available(iOS 14.0, *) { return ProcessInfo.processInfo.isiOSAppOnMac }
 	return false
+}
+
+/// Margins every row of the editor shares.
+enum EditorRowMetrics {
+	/// From the edge of the editor to a row's card. The Mac leaves room for the move
+	/// handle, which sits in this margin and never over the card, its selection
+	/// border or a code block's background.
+	static let sideMargin: CGFloat = isMacRuntimeHost() ? 32 : 12
+	/// From the card to its content.
+	static let cardPadding: CGFloat = 12
+	/// What a row takes from the editor's width before its content.
+	static var horizontalInsets: CGFloat { 2 * (sideMargin + cardPadding) }
 }

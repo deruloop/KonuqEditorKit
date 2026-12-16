@@ -30,3 +30,27 @@
 "editor.location.add" = "追加";
 "editor.location.color" = "カラー";
 "editor.color.custom" = "カスタムカラー";
+
+/* Photos from this day */
+"editor.dayphotos.source.line" = "「%@」から";
+"editor.dayphotos.source.carousel" = "このカルーセルの写真から";
+"editor.dayphotos.source.photos_above" = "上の写真から";
+"editor.dayphotos.source.note" = "メモの日付から";
+"editor.dayphotos.all" = "すべての写真";
+"editor.dayphotos.add" = "追加";
+"editor.dayphotos.add_count" = "%d件を追加";
+"editor.dayphotos.empty" = "この日の写真はありません";
+"editor.dayphotos.empty_range" = "この期間の写真はありません";
+"editor.dayphotos.limited" = "アクセスを許可した写真だけが表示されます。";
+"editor.dayphotos.limited.manage" = "写真を追加で選択";
+"editor.dayphotos.previous" = "前の日";
+"editor.dayphotos.next" = "次の日";
+"editor.dayphotos.choose_date" = "日付を選択";
+
+/* Names of undo steps, shown after "Undo" in the Mac's Edit menu */
+"editor.undo.typing" = "入力";
+"editor.undo.paste" = "ペースト";
+"editor.undo.delete" = "削除";
+"editor.undo.change" = "変更";
+"editor.undo.insert" = "挿入";
+"editor.undo.move" = "移動";

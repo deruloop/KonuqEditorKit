@@ -4,6 +4,8 @@ import Photos
 import AVFoundation
 
 protocol MediaBlockCellDelegate: AnyObject {
+	/// The note's undo history, shared with the text rows.
+	var editorUndoManager: UndoManager { get }
 	func mediaBlockCell(_ cell: MediaBlockCell, didChangeDisplayStyle displayStyle: MediaBlockDisplayStyle)
 	/// A photo was tapped: `itemIndex` is its position in the carousel.
 	func mediaBlockCell(_ cell: MediaBlockCell, didTapMediaAt itemIndex: Int)
@@ -68,8 +70,8 @@ final class MediaBlockCell: UITableViewCell, BlockSelectableCell, UIScrollViewDe
 		NSLayoutConstraint.activate([
 			cardView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 1),
 			cardView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -1),
-			cardView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 12),
-			cardView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12)
+			cardView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: EditorRowMetrics.sideMargin),
+			cardView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -EditorRowMetrics.sideMargin)
 		])
 		cardView.layer.cornerRadius = 12
 		cardView.layer.masksToBounds = true
@@ -183,6 +185,29 @@ final class MediaBlockCell: UITableViewCell, BlockSelectableCell, UIScrollViewDe
 		updateSelectionAppearance()
 	}
 
+	/// The caret in the caption being written.
+	var captionCaret: Int? {
+		pages.first { $0.caption.isFirstResponder }?.caption.selectedRange.location
+	}
+
+	/// Takes new captions and size without rebuilding the photos, so a caption being
+	/// written keeps the cursor. False when the photos themselves differ.
+	func update(items newItems: [MediaItem], displayStyle newStyle: MediaBlockDisplayStyle) -> Bool {
+		guard newItems.map(\.id) == items.map(\.id),
+			  newItems.map(\.reference) == items.map(\.reference),
+			  pages.count == newItems.count else { return false }
+		items = newItems
+		displayStyle = newStyle
+		for (page, item) in zip(pages, newItems) where page.caption.text != item.caption {
+			page.caption.text = item.caption
+			page.refreshPlaceholder()
+		}
+		updateCompactStyleTitle()
+		compactStyleButton.menu = makeStyleMenu()
+		updateHeight()
+		return true
+	}
+
 	@objc
 	private func didTapRemovePhoto(_ sender: UIButton) {
 		guard !isSelectionMode, sender.tag >= 0, sender.tag < items.count else { return }
@@ -227,7 +252,7 @@ final class MediaBlockCell: UITableViewCell, BlockSelectableCell, UIScrollViewDe
 	/// The pager's width before its own layout pass: the cell width minus the card
 	/// and pager insets. The cell's bounds are already right inside layoutSubviews.
 	private var expectedPagerWidth: CGFloat {
-		max(0, bounds.width - 48)
+		max(0, bounds.width - EditorRowMetrics.horizontalInsets)
 	}
 
 	override func layoutSubviews() {
@@ -260,6 +285,7 @@ final class MediaBlockCell: UITableViewCell, BlockSelectableCell, UIScrollViewDe
 			page.image.isUserInteractionEnabled = true
 			page.image.tag = index
 			page.caption.delegate = self
+			page.caption.editorUndoManager = { [weak self] in self?.delegate?.editorUndoManager }
 			page.caption.tag = index
 			page.caption.isEditable = !isSelectionMode
 			page.setCaption(item.caption, placeholder: L.t("editor.media.caption.placeholder"))
@@ -310,7 +336,7 @@ final class MediaBlockCell: UITableViewCell, BlockSelectableCell, UIScrollViewDe
 			case .large: 320
 			}
 		}()
-		let fullWidth = max(200, (superview?.bounds.width ?? UIScreen.main.bounds.width) - 48)
+		let fullWidth = max(200, (superview?.bounds.width ?? UIScreen.main.bounds.width) - EditorRowMetrics.horizontalInsets)
 		let width = fullWidth / CGFloat(max(1, columns))
 		let captionHeight = pages.map { $0.captionHeight(for: width) }.max() ?? MediaPage.minimumCaptionHeight
 		for page in pages {
@@ -582,11 +608,17 @@ extension MediaBlockCell: UIContextMenuInteractionDelegate {
 
 // MARK: - One page: the photo and its caption
 
+/// A caption takes part in the note's undo history instead of keeping its own.
+private final class CaptionTextView: UITextView {
+	var editorUndoManager: (() -> UndoManager?)?
+	override var undoManager: UndoManager? { editorUndoManager?() ?? super.undoManager }
+}
+
 private final class MediaPage: UIView {
 	static let minimumCaptionHeight: CGFloat = 30
 
 	let image = UIImageView()
-	let caption = UITextView()
+	let caption = CaptionTextView()
 	let playIcon = UIImageView(image: UIImage(systemName: "play.fill"))
 	/// Top-left of the photo: takes this photo out of the carousel.
 	let removeButton = UIButton(type: .system)

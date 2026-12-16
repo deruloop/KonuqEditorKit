@@ -30,3 +30,27 @@
 "editor.location.add" = "إضافة";
 "editor.location.color" = "اللون";
 "editor.color.custom" = "لون مخصص";
+
+/* Photos from this day */
+"editor.dayphotos.source.line" = "من «%@»";
+"editor.dayphotos.source.carousel" = "من الصور في هذا العرض";
+"editor.dayphotos.source.photos_above" = "من الصور أعلاه";
+"editor.dayphotos.source.note" = "من تاريخ الملاحظة";
+"editor.dayphotos.all" = "كل الصور";
+"editor.dayphotos.add" = "إضافة";
+"editor.dayphotos.add_count" = "إضافة %d";
+"editor.dayphotos.empty" = "لا توجد صور في هذا اليوم";
+"editor.dayphotos.empty_range" = "لا توجد صور في هذه الأيام";
+"editor.dayphotos.limited" = "تظهر فقط الصور التي سمحت بالوصول إليها.";
+"editor.dayphotos.limited.manage" = "اختيار المزيد";
+"editor.dayphotos.previous" = "اليوم السابق";
+"editor.dayphotos.next" = "اليوم التالي";
+"editor.dayphotos.choose_date" = "اختيار تاريخ";
+
+/* Names of undo steps, shown after "Undo" in the Mac's Edit menu */
+"editor.undo.typing" = "الكتابة";
+"editor.undo.paste" = "اللصق";
+"editor.undo.delete" = "الحذف";
+"editor.undo.change" = "التغيير";
+"editor.undo.insert" = "الإدراج";
+"editor.undo.move" = "النقل";
