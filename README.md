@@ -13,11 +13,13 @@ The block editor behind [Konuq](https://apps.apple.com/app/konuq/id6766824990), 
 - Blocks for text, title, subtitle, four heading levels, bullet lists, checkboxes, collapsible toggles, code, images and video
 - Inline markdown while typing: `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, `[links](https://example.com)` and `#tags`
 - Links from a toolbar button, from ⌘K, or by pasting a URL over a selection
+- Photos from this day: the photo button opens on the photos taken on the day the text around it names, with the system picker one tap away
+- Tag suggestions while a `#tag` is typed: chips above the keyboard on iPhone and iPad, a list under the cursor on the Mac
 - Photo carousels: several photos in one block, a caption under each one, page dots, up to three photos side by side on wide screens, and a full-screen viewer that swipes through them
 - Location chips: a `[📍 name](Apple Maps URL)` link drawn as a tinted pill with the place name and its area, with a search sheet and a colour picker to create one
 - Selection mode for whole blocks, with copy, cut, delete and drag to reorder
 - Copy as rich text (RTF and HTML) or as markdown with ⌘⇧C
-- Undo and redo, hardware keyboard shortcuts, images dropped in from other apps
+- Undo and redo in one history for typing, blocks, photos and captions, hardware keyboard shortcuts, images dropped in from other apps
 - Theming for fonts, accent, text and tag colours. DM Sans and Space Grotesk are bundled.
 - Localized in 13 languages
 
@@ -85,6 +87,31 @@ Picked photos and videos are copied into a `NoteMedia` folder and referenced as 
 
 `KonuqEditorMedia.loadJPEGData(for:)` turns a reference into JPEG data for export or upload.
 
+### Undo and redo
+
+Everything a person does in the editor goes in one history, which ⌘Z, the Mac's Edit menu and the system gestures act on. For buttons of your own, `BlocksEditorShellModel` publishes `canUndo` and `canRedo` and has `undo()` and `redo()`. `setBlocks` opens another document, so it empties the history.
+
+### Photos from this day
+
+The photo button first shows the photos taken on the day the note is about, with "All photos" opening the system picker. The day comes from the photos already in the carousel, then the line being written, then the nearest heading, bold line or date line above it, then `noteDate`. Arrows and a calendar move to another day.
+
+```swift
+editor.noteDate = note.createdAt                  // fallback day; "yesterday" counts from it
+KonuqEditor.suggestsPhotosByDay = false           // always open the system picker instead
+```
+
+It reads the photo library, so the host's Info.plist needs `NSPhotoLibraryUsageDescription`, and access is asked the first time the button is tapped. Without the key, or when access is refused, the system picker opens as before. Saved photos keep their capture date, and no other metadata.
+
+### Tag suggestions
+
+While a `#tag` is typed, the tags that match it are offered: chips in place of the keyboard bar's buttons on iPhone and iPad, a list under the cursor on the Mac (↑ ↓ to move, Tab or Return to complete, Esc to close). Picking one completes the tag and adds a space, as an ordinary edit: undo, inline styles and `onBlocksChanged` see it like typing.
+
+```swift
+editor.knownTags = ["idea", "travel", "recipes"]  // in the order to offer them
+```
+
+Tags already written in the note are offered too, after `knownTags`.
+
 ### Locations
 
 `EditorLocationLink.markdown(name:latitude:longitude:area:tintHex:)` builds the markdown for a location, and the editor draws it as a chip. `EditorLocationLink.place(from:)` parses a tapped URL back into a place, so the host decides which map app opens. `EditorLocationSearchSheet` is a ready-made search and pick screen.
@@ -96,7 +123,7 @@ KonuqEditor.theme = .app(accent: .systemIndigo)   // system fonts, custom accent
 KonuqEditor.preferredLanguageCode = "it"          // nil follows the system
 ```
 
-`KonuqEditorTheme.konuq` is the default look. Both values are set on the main thread before the editor appears.
+`KonuqEditorTheme.konuq` is the default look. Set `background` to match the page around the editor, and `tagStyle` when the app keeps its own color per tag. Both values are set on the main thread before the editor appears.
 
 ## Status
 

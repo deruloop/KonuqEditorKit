@@ -30,3 +30,27 @@
 "editor.location.add" = "Добавить";
 "editor.location.color" = "Цвет";
 "editor.color.custom" = "Свой цвет";
+
+/* Photos from this day */
+"editor.dayphotos.source.line" = "Из «%@»";
+"editor.dayphotos.source.carousel" = "По фото в этой карусели";
+"editor.dayphotos.source.photos_above" = "По фото выше";
+"editor.dayphotos.source.note" = "По дате заметки";
+"editor.dayphotos.all" = "Все фото";
+"editor.dayphotos.add" = "Добавить";
+"editor.dayphotos.add_count" = "Добавить %d";
+"editor.dayphotos.empty" = "Нет фото за этот день";
+"editor.dayphotos.empty_range" = "Нет фото за эти дни";
+"editor.dayphotos.limited" = "Показаны только фото, к которым открыт доступ.";
+"editor.dayphotos.limited.manage" = "Выбрать ещё";
+"editor.dayphotos.previous" = "Предыдущий день";
+"editor.dayphotos.next" = "Следующий день";
+"editor.dayphotos.choose_date" = "Выбрать дату";
+
+/* Names of undo steps, shown after "Undo" in the Mac's Edit menu */
+"editor.undo.typing" = "Ввод текста";
+"editor.undo.paste" = "Вставка";
+"editor.undo.delete" = "Удаление";
+"editor.undo.change" = "Изменение";
+"editor.undo.insert" = "Добавление";
+"editor.undo.move" = "Перемещение";

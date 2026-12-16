@@ -3,6 +3,7 @@ import QuartzCore
 import AVKit
 import Photos
 import PhotosUI
+import SwiftUI
 import UniformTypeIdentifiers
 
 private extension NSAttributedString.Key {
@@ -41,10 +42,38 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 	private var pendingFullScreenVideoAttempts = 0
 	private var keyboardObservers: [NSObjectProtocol] = []
     var autoFocusOnAppear: Bool = true
+	/// When the note was created: the photo sheet's fallback day, and what relative
+	/// words like "yesterday" count from.
+	var noteDate: Date?
+	/// The host's tags, offered while a `#tag` is typed, in the order to show them.
+	var knownTags: [String] = []
+	/// Mac: the suggestions for the tag being typed, under the caret.
+	private lazy var tagPopover = TagSuggestionPopover()
+	private weak var tagPopoverCell: BlockCell?
     private var isSelectionMode = false
     /// Anchor row of an in-progress "drag text selection beyond the row" gesture
     /// that auto-switched into multi-block selection.
     private var dragSelectionAnchorRow: Int?
+	/// Mac only: the grip shown beside the block under the pointer, and the move
+	/// it is driving. The system drag session there is slow and can stay stuck on
+	/// screen, so blocks are moved by the editor itself.
+	private lazy var reorderGrip = BlockReorderGrip()
+	private var reorderGripRow: Int?
+	private var pointerReorder: PointerReorder?
+	private weak var reorderPan: UIPanGestureRecognizer?
+	private var reorderGripHideWork: DispatchWorkItem?
+	/// The pointer, in the editor's view, the last time it moved over the note.
+	private var lastPointerLocation: CGPoint?
+	/// Set while the grip stays away: the pointer has to leave this spot first.
+	private var gripQuietLocation: CGPoint?
+	private lazy var reorderIndicator: UIView = {
+		let line = UIView()
+		line.backgroundColor = KonuqEditor.theme.accent
+		line.layer.cornerRadius = 1.5
+		line.isUserInteractionEnabled = false
+		line.isHidden = true
+		return line
+	}()
     /// True while dictation text is being applied programmatically, so the manual-edit
     /// interrupt logic in didChangeText doesn't fire (it would restart the recognizer
     /// on every partial result and kill the session).
@@ -55,11 +84,19 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
     private let accessoryDockContainer = UIView()
     private var isAccessoryDocked = false
 
-    /// Dedicated undo manager for block-level operations (delete/restore). Text
-    /// editing keeps using each UITextView's own undo manager; this one is active
-    /// while the controller is first responder (i.e. in block-selection mode).
-    private let blockUndoManager = UndoManager()
+    /// The note's one undo history: typing in any block, formatting, and everything
+    /// that reshapes the note. Text views hand it out as their own.
+    private let blockUndoManager: UndoManager = {
+        let manager = UndoManager()
+        manager.levelsOfUndo = 200
+        return manager
+    }()
     override var undoManager: UndoManager? { blockUndoManager }
+    var editorUndoManager: UndoManager { blockUndoManager }
+    /// The stretch of typing that the latest undo step covers, while it can still grow.
+    private var typingRun: TypingRun?
+    /// Whether there is something to undo and to redo, for the host's buttons.
+    var onUndoStateChange: ((Bool, Bool) -> Void)?
     override var canBecomeFirstResponder: Bool { true }
 
     override var keyCommands: [UIKeyCommand]? {
@@ -110,8 +147,8 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
         if isSelectionMode { setSelectionMode(false) }
     }
     @objc private func handleSelectionSelectAllCommand() { selectAllBlocks() }
-    @objc private func handleUndoCommand() { blockUndoManager.undo() }
-    @objc private func handleRedoCommand() { blockUndoManager.redo() }
+    @objc private func handleUndoCommand() { performDocumentUndo() }
+    @objc private func handleRedoCommand() { performDocumentRedo() }
 	private var blocksChangedWorkItem: DispatchWorkItem?
 	private var keyboardHeight: CGFloat = 0
 	private var dictationTargetBlockId: String?
@@ -173,9 +210,10 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
     override func viewDidLoad() {
         super.viewDidLoad()
         
-        view.backgroundColor = .systemBackground
+        view.backgroundColor = KonuqEditor.theme.background
         title = "Note"
         
+        tableView.backgroundColor = .clear
         tableView.dataSource = self
         tableView.delegate = self
         tableView.separatorStyle = .none
@@ -186,7 +224,9 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 		tableView.register(MediaBlockCell.self, forCellReuseIdentifier: MediaBlockCell.reuseId)
         tableView.allowsSelection = false
         tableView.allowsMultipleSelection = false
-        tableView.dragInteractionEnabled = true
+        // On the Mac the list's own drag can stay stuck on screen: blocks move
+        // with their grip there, and photos drag out through mediaDragInteraction.
+        tableView.dragInteractionEnabled = isMacRuntime() == false
         tableView.dragDelegate = self
         tableView.dropDelegate = self
 		tableView.contentInsetAdjustmentBehavior = .automatic
@@ -219,6 +259,8 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 			}
         }
         
+        if isMacRuntime() { setUpPointerReorder() }
+
         let longPress = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
         longPress.delegate = self
         longPress.minimumPressDuration = 0.25
@@ -252,6 +294,11 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 			nc.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil, queue: .main) { [weak self] _ in
 				self?.attemptPresentPendingFullScreenImage()
 				self?.attemptPresentPendingFullScreenVideo()
+			}
+		)
+		keyboardObservers.append(
+			nc.addObserver(forName: UIResponder.keyboardDidShowNotification, object: nil, queue: .main) { [weak self] _ in
+				self?.keepTitleInViewWhileEditingIt()
 			}
 		)
 		keyboardObservers.append(
@@ -324,6 +371,18 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 		updateEditorInsets()
 	}
 
+	/// The system scrolls just enough to show the caret, which leaves a title of two
+	/// lines cut in half under the navigation bar. With the caret in the first block
+	/// and room for all of it, the note stays at its top.
+	private func keepTitleInViewWhileEditingIt() {
+		guard let first = tableView.cellForRow(at: IndexPath(row: 0, section: 0)) as? BlockCell,
+			  first.textView.isFirstResponder else { return }
+		let top = -tableView.adjustedContentInset.top
+		let visibleHeight = tableView.bounds.height - tableView.adjustedContentInset.top - keyboardHeight
+		guard tableView.contentOffset.y > top, first.frame.maxY < visibleHeight else { return }
+		tableView.setContentOffset(CGPoint(x: 0, y: top), animated: true)
+	}
+
 	private func updateEditorInsets() {
 		let topInset: CGFloat = 14
 		let extra = max(220, view.bounds.height * 0.35)
@@ -344,6 +403,8 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
     
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+		// A reload still waiting for its layout pass would close the keyboard again.
+		tableView.layoutIfNeeded()
 		reapplyInlineAttributesForVisibleCells()
         if autoFocusOnAppear {
             focusIfNeeded()
@@ -360,9 +421,10 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
     
     func setSelectionMode(_ enabled: Bool) {
         isSelectionMode = enabled
+        hideReorderGripUntilPointerMoves()
         tableView.allowsSelection = enabled
         tableView.allowsMultipleSelection = enabled
-        tableView.dragInteractionEnabled = !enabled
+        tableView.dragInteractionEnabled = !enabled && isMacRuntime() == false
         if !enabled, let selected = tableView.indexPathsForSelectedRows {
             for ip in selected {
                 tableView.deselectRow(at: ip, animated: false)
@@ -511,7 +573,7 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 	/// holds the cursor (or at the end when nothing is focused).
 	func insertBlocksAtCursor(_ snapshots: [EditorBlockSnapshot]) {
 		guard isSelectionMode == false, !snapshots.isEmpty else { return }
-		registerStructuralUndo(actionName: "Paste Blocks")
+		registerStructuralUndo(actionName: L.t("editor.undo.paste"))
 
 		let root: UIView = view.window ?? view
 		var afterId: String? = lastTextBlockId()
@@ -655,6 +717,7 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 			updated.append(NSAttributedString(string: text, attributes: attrs))
 			dictationRange = NSRange(location: dictationStart, length: max(0, updated.length - dictationStart))
 
+			recordTextEdit(key: "dictation:\(targetId)", old: textBlock.text.string, new: updated.string, caret: updated.length, isOneGesture: true)
 			document.updateText(blockId: targetId, text: updated)
 			updateTextBlockUI(blockId: targetId)
 			scheduleBlocksChanged()
@@ -770,7 +833,7 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
                 guard row >= 0, row < document.order.count else { return nil }
                 return document.order[row]
             }
-        registerStructuralUndo(actionName: "Delete")
+        registerStructuralUndo(actionName: L.t("editor.undo.delete"))
         document.remove(blockIds: ids)
 
         if document.order.isEmpty {
@@ -789,9 +852,11 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
         notifySelectionState()
     }
 
-	/// Full document state: structural edits (merge, split, demote, delete, paste,
-	/// media insert, reorder) can't be expressed as text-level edits, so undo works
-	/// by restoring the whole block graph plus the caret position.
+	/// Full document state: undo works by restoring the whole block graph plus the
+	/// caret position. Structural edits (merge, split, demote, delete, paste, media
+	/// insert, reorder) can't be expressed as text edits, and the text views' own
+	/// history does not survive the styling passes. Blocks are shared, not copied, so
+	/// a step costs little more than the block that changed.
 	private struct DocumentSnapshot {
 		let blocks: [String: Block]
 		let order: [String]
@@ -799,16 +864,92 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 		let caretLocation: Int?
 	}
 
-	private func captureDocumentSnapshot() -> DocumentSnapshot {
+	/// Consecutive edits that undo together.
+	struct TypingRun {
+		enum Kind { case insert, delete }
+		var key: String
+		var kind: Kind
+		/// Where the caret was left, so typing somewhere else starts a new step.
+		var caret: Int
+		var characters: Int
+		var lastEdit: CFTimeInterval
+
+		static let pause: CFTimeInterval = 1.5
+		static let longRun = 40
+
+		/// Whether an edit continues this run: same place, same direction, no pause,
+		/// and not a new word once the run is already long.
+		func continues(key: String, kind: Kind, caretBefore: Int, startsWord: Bool, now: CFTimeInterval) -> Bool {
+			self.key == key && self.kind == kind && caret == caretBefore
+				&& now - lastEdit < Self.pause
+				&& (startsWord && characters >= Self.longRun) == false
+		}
+
+		/// Whether an edit is the keyboard correcting the word just typed. It can come
+		/// long after the last key, on the tap that asks to undo: as a step of its own,
+		/// that undo would only take the correction back.
+		func isCorrected(key: String, old: NSString, new: NSString, caretBefore: Int, caret newCaret: Int) -> Bool {
+			guard self.key == key, kind == .insert, caret == caretBefore, newCaret <= new.length else { return false }
+			let before = old.substring(to: caretBefore) as NSString
+			let after = new.substring(to: newCaret) as NSString
+			let same = before.commonPrefix(with: after as String, options: .literal) as NSString
+			// Adding or removing at the caret leaves the rest alone: that is plain typing.
+			guard same.length < before.length, after.length > same.length else { return false }
+			let replaced = before.substring(from: same.length)
+			return replaced.rangeOfCharacter(from: .whitespacesAndNewlines) == nil
+		}
+	}
+
+	/// Call BEFORE the document takes the new text of a block. Keystrokes join the
+	/// current run; anything else opens a new undo step.
+	private func recordTextEdit(key: String, old: String, new: String, caret: Int, isOneGesture: Bool) {
+		let oldText = old as NSString, newText = new as NSString
+		let delta = newText.length - oldText.length
+		let caretBefore = min(max(0, caret - delta), oldText.length)
+		let isCorrection = typingRun?.isCorrected(key: key, old: oldText, new: newText, caretBefore: caretBefore, caret: caret) ?? false
+		let kind: TypingRun.Kind = delta < 0 && isCorrection == false ? .delete : .insert
+		let now = CACurrentMediaTime()
+		let startsWord: Bool = {
+			guard kind == .insert, caret >= 2, caret <= newText.length else { return false }
+			let typed = newText.substring(with: NSRange(location: caret - 1, length: 1))
+			let before = newText.substring(with: NSRange(location: caret - 2, length: 1))
+			return before.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+				&& typed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+		}()
+		let joins: Bool = {
+			guard let run = typingRun else { return false }
+			if isOneGesture { return run.key == key }
+			if isCorrection { return true }
+			return run.continues(key: key, kind: kind, caretBefore: caretBefore, startsWord: startsWord, now: now)
+		}()
+		if joins == false {
+			registerStructuralUndo(actionName: L.t("editor.undo.typing"), caret: caretBefore)
+		}
+		typingRun = TypingRun(
+			key: key,
+			kind: kind,
+			caret: caret,
+			characters: (joins ? typingRun?.characters ?? 0 : 0) + abs(delta),
+			lastEdit: now
+		)
+	}
+
+	func blockCellWillPaste() {
+		typingRun = nil
+	}
+
+	private func publishUndoState() {
+		onUndoStateChange?(blockUndoManager.canUndo, blockUndoManager.canRedo)
+	}
+
+	private func captureDocumentSnapshot(caret knownCaret: Int? = nil) -> DocumentSnapshot {
 		let root: UIView = view.window ?? view
 		var focusedId: String?
 		var caret: Int?
 		if let textView = findFirstResponder(in: root) as? UITextView,
 		   let cell = enclosingBlockCell(for: textView) {
 			focusedId = cell.blockId
-			caret = textView.selectedRange.location
-			// Fold the live text back into the document so the snapshot is exact.
-			document.updateText(blockId: cell.blockId, text: textView.attributedText)
+			caret = knownCaret ?? textView.selectedRange.location
 		}
 		return DocumentSnapshot(
 			blocks: document.blocks,
@@ -819,41 +960,97 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 	}
 
 	/// Call BEFORE a structural mutation.
-	func registerStructuralUndo(actionName: String) {
-		let snapshot = captureDocumentSnapshot()
+	func registerStructuralUndo(actionName: String, caret: Int? = nil) {
+		typingRun = nil
+		let snapshot = captureDocumentSnapshot(caret: caret)
 		blockUndoManager.registerUndo(withTarget: self) { target in
 			target.restoreDocumentSnapshot(snapshot)
 		}
 		blockUndoManager.setActionName(actionName)
+		publishUndoState()
 	}
 
 	private func restoreDocumentSnapshot(_ snapshot: DocumentSnapshot) {
+		typingRun = nil
+		hideReorderGrip()
 		// Registering the current state as the inverse makes redo work for free.
 		let inverse = captureDocumentSnapshot()
+		let actionName = blockUndoManager.isUndoing ? blockUndoManager.undoActionName : blockUndoManager.redoActionName
 		blockUndoManager.registerUndo(withTarget: self) { target in
 			target.restoreDocumentSnapshot(inverse)
 		}
+		if actionName.isEmpty == false { blockUndoManager.setActionName(actionName) }
 
+		let oldOrder = document.order
+		let oldBlocks = document.blocks
 		document.replaceAll(blocks: Array(snapshot.blocks.values), order: snapshot.order)
 		if isSelectionMode { setSelectionMode(false) }
-		tableView.reloadData()
-		scheduleBlocksChanged(immediate: true)
 
-		guard let focusId = snapshot.focusedBlockId, document.block(id: focusId) != nil else { return }
-		pendingFocusBlockId = focusId
-		pendingFocusCursor = snapshot.caretLocation.map { .position($0) } ?? .end
-		tableView.layoutIfNeeded()
-		focusIfNeeded()
+		// Rows are updated in place: reloading the table would drop the keyboard and
+		// flash the note on every ⌘Z.
+		var staleMediaIds: [String] = []
+		for cell in tableView.visibleCells {
+			guard let id = (cell as? BlockSelectableCell)?.blockId, let block = document.block(id: id) else { continue }
+			switch block.content {
+			case .text(let textBlock):
+				guard let blockCell = cell as? BlockCell else { continue }
+				let isFirst = document.order.first == id
+				guard oldBlocks[id] != block || isFirst != (oldOrder.first == id) else { continue }
+				blockCell.clearEnforcedSelection()
+				blockCell.configure(blockId: id, text: textBlock.text, style: textBlock.style, isFirstBlock: isFirst)
+			case .media(let media):
+				guard oldBlocks[id] != block else { continue }
+				if (cell as? MediaBlockCell)?.update(items: media.items, displayStyle: media.displayStyle) != true {
+					staleMediaIds.append(id)
+				}
+			}
+		}
+
+		// On a phone with the keyboard closed, undoing must not open it.
+		let isEditing = tableView.visibleCells.contains { ($0 as? BlockCell)?.textView.isFirstResponder == true }
+		let focusId: String? = {
+			guard isEditing || isMacRuntime() else { return nil }
+			guard let id = snapshot.focusedBlockId, case .text? = document.block(id: id)?.content else { return nil }
+			return id
+		}()
+		if let focusId {
+			// Take the keyboard before the row that has it goes away.
+			let target = tableView.visibleCells.first { ($0 as? BlockCell)?.blockId == focusId } as? BlockCell
+			target?.textView.becomeFirstResponder()
+			pendingFocusBlockId = focusId
+			pendingFocusCursor = snapshot.caretLocation.map { .position($0) } ?? .end
+		}
+
+		let firstTouched = document.order.first { oldBlocks[$0] != document.block(id: $0) }
+		applyOrderChange(oldOrder: oldOrder) { [weak self] in
+			guard let self else { return }
+			let staleRows = staleMediaIds.compactMap { self.document.order.firstIndex(of: $0) }.map { IndexPath(row: $0, section: 0) }
+			if staleRows.isEmpty {
+				self.tableView.beginUpdates()
+				self.tableView.endUpdates()
+			} else {
+				self.tableView.reloadRows(at: staleRows, with: .none)
+			}
+			if focusId != nil {
+				self.focusIfNeeded()
+			} else if let firstTouched, let row = self.document.order.firstIndex(of: firstTouched) {
+				self.tableView.scrollToRow(at: IndexPath(row: row, section: 0), at: .none, animated: true)
+			}
+			self.refreshFirstBlockPlaceholder()
+		}
+		scheduleBlocksChanged(immediate: true)
 	}
 
 	func performDocumentUndo() {
 		guard blockUndoManager.canUndo else { return }
 		blockUndoManager.undo()
+		publishUndoState()
 	}
 
 	func performDocumentRedo() {
 		guard blockUndoManager.canRedo else { return }
 		blockUndoManager.redo()
+		publishUndoState()
 	}
 
 	func selectedBlockSnapshots() -> [EditorBlockSnapshot] {
@@ -912,6 +1109,8 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
     
     func setBlocks(_ snapshots: [EditorBlockSnapshot]) {
         blockUndoManager.removeAllActions()
+        typingRun = nil
+        publishUndoState()
         let blocks = self.blocks(fromSnapshots: snapshots)
         let orderIds = blocks.map { $0.id }
         // The host reloads the note it already shows when its view comes back (after
@@ -949,7 +1148,8 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 
         tableView.reloadData()
 		scheduleBlocksChanged(immediate: true)
-		if shouldFocus {
+		// Blocks set before the editor is on screen wait for viewDidAppear to focus.
+		if shouldFocus, viewIfLoaded?.window != nil {
 			focusIfNeeded()
 		}
     }
@@ -1750,7 +1950,10 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 
 	func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
 		rememberHeight(of: cell)
-		guard isSelectionMode == false else { return }
+		// A reused cell must not keep the faded look of the block being moved.
+		let isMoving = pointerReorder.map { indexPath.row < document.order.count && document.order[indexPath.row] == $0.blockId } ?? false
+		cell.alpha = isMoving ? 0.3 : 1
+		guard isSelectionMode == false, view.window != nil else { return }
 		guard let targetId = pendingFocusBlockId else { return }
 		guard indexPath.row >= 0, indexPath.row < document.order.count else { return }
 		guard document.order[indexPath.row] == targetId else { return }
@@ -1769,7 +1972,12 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 			style: textBlock.style,
 			isFirstBlock: indexPath.row == 0
 		)
-		blockCell.textView.becomeFirstResponder()
+		guard blockCell.textView.becomeFirstResponder() else {
+			// The row is not on screen yet: viewDidAppear asks again.
+			pendingFocusBlockId = targetId
+			pendingFocusCursor = cursor
+			return
+		}
 		placeCaret(cursor, in: blockCell)
 	}
 
@@ -1789,7 +1997,9 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 	}
     
     func blockCell(_ cell: BlockCell, didChangeText text: NSAttributedString) {
+        recordUndo(for: cell, newText: text)
         document.updateText(blockId: cell.blockId, text: text)
+        if isApplyingDictationText == false { hideReorderGripUntilPointerMoves() }
 		// The table only has to re-measure when the text wraps onto another line or
 		// loses one, not on every character.
 		let textView = cell.textView
@@ -1812,8 +2022,83 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 		}
     }
 
+	private func recordUndo(for cell: BlockCell, newText: NSAttributedString) {
+		guard case .text(let current)? = document.block(id: cell.blockId)?.content else { return }
+		let textView = cell.textView
+		if current.text.string == newText.string {
+			// Same words: bold, a link or another inline style may still have changed.
+			let before = serializeInlineMarkdown(from: current.text, style: current.style)
+			let after = serializeInlineMarkdown(from: newText, style: current.style)
+			if before != after { registerStructuralUndo(actionName: L.t("editor.undo.typing")) }
+			return
+		}
+		// A typed link turns into its title when the cursor leaves it: same content,
+		// drawn another way, and nothing to undo.
+		if current.text.string.contains("](") || newText.string.contains("]("),
+		   serializeInlineMarkdown(from: current.text, style: current.style) == serializeInlineMarkdown(from: newText, style: current.style) {
+			return
+		}
+		// A dictation session and a word being composed (Japanese, Chinese, Korean)
+		// rewrite the same stretch over and over: each is one step.
+		let isComposing = textView.markedTextRange != nil
+		let key = isApplyingDictationText ? "dictation:\(cell.blockId)" : cell.blockId
+		recordTextEdit(
+			key: key,
+			old: current.text.string,
+			new: newText.string,
+			caret: textView.selectedRange.location + textView.selectedRange.length,
+			isOneGesture: isApplyingDictationText || isComposing
+		)
+	}
+
 	func blockCell(_ cell: BlockCell, didTapURL url: URL) {
 		onOpenURL?(url)
+	}
+
+	func blockCell(_ cell: BlockCell, tagSuggestionsFor query: String, localTags: [String]) -> [String] {
+		var pool = knownTags
+		for id in document.order where id != cell.blockId {
+			guard case .text(let block)? = document.block(id: id)?.content, block.style != .code else { continue }
+			let text = block.text.string
+			guard text.contains("#") else { continue }
+			pool.append(contentsOf: TagSuggester.tags(in: text))
+		}
+		pool.append(contentsOf: localTags)
+		return TagSuggester.suggestions(for: query, in: pool, limit: isMacRuntimeHost() ? 8 : 20)
+	}
+
+	func blockCell(_ cell: BlockCell, showTagSuggestions tags: [String], highlighted: Int, caretRect: CGRect) {
+		guard tags.isEmpty == false, isSelectionMode == false else {
+			if tagPopoverCell == nil || tagPopoverCell === cell {
+				tagPopover.removeFromSuperview()
+				tagPopoverCell = nil
+			}
+			return
+		}
+		tagPopoverCell = cell
+		tagPopover.onPick = { [weak cell] tag in cell?.completeTag(tag) }
+		tagPopover.setTags(tags, highlighted: highlighted)
+		if tagPopover.superview == nil { view.addSubview(tagPopover) }
+		view.bringSubviewToFront(tagPopover)
+
+		// Under the caret's line, or above it when that would run past the pane.
+		let caret = cell.textView.convert(caretRect, to: view)
+		let size = tagPopover.bounds.size
+		let visibleBottom = view.bounds.height - (isAccessoryDocked ? 58 : 0) - 8
+		var origin = CGPoint(x: caret.minX - 10, y: caret.maxY + 6)
+		if origin.y + size.height > visibleBottom {
+			origin.y = caret.minY - 6 - size.height
+		}
+		origin.x = min(max(8, origin.x), max(8, view.bounds.width - size.width - 8))
+		tagPopover.frame = CGRect(origin: origin, size: size)
+	}
+
+	func scrollViewDidScroll(_ scrollView: UIScrollView) {
+		guard scrollView === tableView else { return }
+		tagPopoverCell?.refreshTagSuggestionsPosition()
+		// The rows move under a pointer that stays put: the grip would end up beside
+		// a block the pointer is no longer on.
+		if pointerReorder == nil { hideReorderGripUntilPointerMoves() }
 	}
 
 	func blockCell(_ cell: BlockCell, dockAccessory accessory: UIView) {
@@ -1914,13 +2199,13 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 			return
 		}
         if case let .pasteMultiline(text, _) = action {
-            registerStructuralUndo(actionName: "Paste")
+            registerStructuralUndo(actionName: L.t("editor.undo.paste"))
             handleMarkdownPaste(text: text, cell: cell)
             return
         }
         if case .markdownTurnInto = action {
             // Style changes (checkbox toggle/demote, headings, code) are structural.
-            registerStructuralUndo(actionName: "Change Block")
+            registerStructuralUndo(actionName: L.t("editor.undo.change"))
 			_ = keyboardHandler.handle(blockId: cell.blockId, action: action)
 			if let row = document.order.firstIndex(of: cell.blockId),
 			   let block = document.block(id: cell.blockId),
@@ -1938,11 +2223,12 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
             return
         }
         
-        let currentText = cell.textView.attributedText ?? NSAttributedString(string: "")
-        document.updateText(blockId: cell.blockId, text: currentText)
         // Enter/split, backspace-merge and divider inserts all reshape the block
         // graph — snapshot before they run so ⌘Z can bring the structure back.
-        registerStructuralUndo(actionName: "Edit Blocks")
+        registerStructuralUndo(actionName: L.t("editor.undo.typing"))
+        hideReorderGripUntilPointerMoves()
+        let currentText = cell.textView.attributedText ?? NSAttributedString(string: "")
+        document.updateText(blockId: cell.blockId, text: currentText)
 		let oldOrder = document.order
         
         let currentRange = cell.textView.selectedRange
@@ -2027,6 +2313,8 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 	func mediaBlockCell(_ cell: MediaBlockCell, didChangeDisplayStyle displayStyle: MediaBlockDisplayStyle) {
 		guard var block = document.block(id: cell.blockId) else { return }
 		guard case .media(var media) = block.content else { return }
+		guard media.displayStyle != displayStyle else { return }
+		registerStructuralUndo(actionName: L.t("editor.undo.change"))
 		media.displayStyle = displayStyle
 		block.content = .media(media)
 		document.setBlock(block)
@@ -2057,6 +2345,7 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 		guard case .media(var media) = block.content else { return }
 		guard let index = media.items.firstIndex(where: { $0.id == itemId }) else { return }
 		guard media.items[index].caption != caption else { return }
+		recordTextEdit(key: "caption:\(itemId)", old: media.items[index].caption, new: caption, caret: cell.captionCaret ?? (caption as NSString).length, isOneGesture: false)
 		media.items[index].caption = caption
 		block.content = .media(media)
 		document.setBlock(block)
@@ -2082,7 +2371,7 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 		guard var block = document.block(id: cell.blockId) else { return }
 		guard case .media(var media) = block.content, media.kind == .image else { return }
 		guard let index = media.items.firstIndex(where: { $0.id == itemId }) else { return }
-		registerStructuralUndo(actionName: "Remove Photo")
+		registerStructuralUndo(actionName: L.t("editor.undo.delete"))
 		if media.items.count == 1 {
 			document.remove(blockId: block.id)
 			if document.order.isEmpty {
@@ -2109,7 +2398,7 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 	private func appendPhotos(_ references: [String], toBlockId blockId: String) {
 		guard !references.isEmpty, var block = document.block(id: blockId) else { return }
 		guard case .media(var media) = block.content, media.kind == .image else { return }
-		registerStructuralUndo(actionName: "Add Photos")
+		registerStructuralUndo(actionName: L.t("editor.undo.insert"))
 		media.items.append(contentsOf: references.map { MediaItem(id: UUID().uuidString, reference: $0, caption: "") })
 		block.content = .media(media)
 		document.setBlock(block)
@@ -2298,8 +2587,164 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 		completion(nil)
 	}
 
+	/// Opens "Photos from this day" when the library can be read, the system picker
+	/// otherwise. The first time, this is where access to the library is asked.
 	private func presentMediaPicker(insertAfterBlockId: String, imagesOnly: Bool = false) {
 		pendingMediaInsertAfterBlockId = insertAfterBlockId
+		let usageKey = Bundle.main.object(forInfoDictionaryKey: "NSPhotoLibraryUsageDescription") as? String
+		guard KonuqEditor.suggestsPhotosByDay, usageKey?.isEmpty == false else {
+			presentSystemMediaPicker(imagesOnly: imagesOnly)
+			return
+		}
+		switch PHPhotoLibrary.authorizationStatus(for: .readWrite) {
+		case .authorized, .limited:
+			presentDayPhotos(imagesOnly: imagesOnly)
+		case .notDetermined:
+			forceDismissKeyboard()
+			PHPhotoLibrary.requestAuthorization(for: .readWrite) { [weak self] status in
+				DispatchQueue.main.async {
+					guard let self else { return }
+					if status == .authorized || status == .limited {
+						self.presentDayPhotos(imagesOnly: imagesOnly)
+					} else {
+						self.presentSystemMediaPicker(imagesOnly: imagesOnly)
+					}
+				}
+			}
+		default:
+			presentSystemMediaPicker(imagesOnly: imagesOnly)
+		}
+	}
+
+	private func presentDayPhotos(imagesOnly: Bool) {
+		guard let afterId = pendingMediaInsertAfterBlockId else { return }
+		let guess = photoDayGuess(afterBlockId: afterId, appendTo: pendingMediaAppendToBlockId)
+		let model = DayPhotosModel(guess: guess, imagesOnly: imagesOnly)
+		var host: UIViewController?
+		let view = DayPhotosView(
+			model: model,
+			onCancel: { [weak self] in
+				self?.pendingMediaInsertAfterBlockId = nil
+				self?.pendingMediaAppendToBlockId = nil
+				host?.dismiss(animated: true)
+			},
+			onAdd: { [weak self] assets in
+				host?.dismiss(animated: true)
+				self?.insertPickedAssets(assets)
+			},
+			onAllPhotos: { [weak self] in
+				host?.dismiss(animated: true) {
+					self?.presentSystemMediaPicker(imagesOnly: imagesOnly)
+				}
+			},
+			onManageLimited: {
+				guard let host else { return }
+				PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: host)
+			}
+		)
+		let controller = UIHostingController(rootView: view)
+		host = controller
+		controller.modalPresentationStyle = .pageSheet
+		if let sheet = controller.sheetPresentationController {
+			sheet.detents = [.large()]
+			sheet.prefersGrabberVisible = false
+		}
+		// Swiping the sheet away is a cancel.
+		controller.presentationController?.delegate = dayPhotosDismissal
+		dayPhotosDismissal.onDismiss = { [weak self] in
+			self?.pendingMediaInsertAfterBlockId = nil
+			self?.pendingMediaAppendToBlockId = nil
+		}
+		forceDismissKeyboard()
+		present(controller, animated: true)
+	}
+
+	private let dayPhotosDismissal = SheetDismissalObserver()
+
+	/// Which day the photos about to be added belong to, read from the note around them.
+	private func photoDayGuess(afterBlockId: String, appendTo: String?) -> PhotoDayGuess {
+		var carouselDates: [Date] = []
+		if let appendTo, let block = document.block(id: appendTo), case .media(let media) = block.content {
+			carouselDates = media.items.compactMap { MediaCaptureDate.date(forReference: $0.reference) }
+		}
+		let order = document.order
+		guard let index = order.firstIndex(of: afterBlockId) else {
+			return PhotoDateFinder().guess(carouselDates: carouselDates, current: nil, above: [], noteDate: noteDate)
+		}
+		var current: PhotoDateFinder.Line?
+		var above: [PhotoDateFinder.Line] = []
+		if let block = document.block(id: afterBlockId) {
+			switch block.content {
+			case .text(let text):
+				current = .text(text.text.string, isSectionStart: Self.isSectionStart(text))
+			case .media(let media):
+				// Adding next to a carousel rather than into it: its photos still count.
+				if appendTo == nil, media.kind == .image {
+					above.append(.photos(media.items.compactMap { MediaCaptureDate.date(forReference: $0.reference) }))
+				}
+			}
+		}
+		// The whole note is read upward, but only so far: a few hundred rows is plenty.
+		for id in order[..<index].reversed().prefix(400) {
+			guard let block = document.block(id: id) else { continue }
+			switch block.content {
+			case .text(let text):
+				let string = text.text.string
+				guard string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else { continue }
+				above.append(.text(string, isSectionStart: Self.isSectionStart(text)))
+			case .media(let media):
+				guard media.kind == .image else { continue }
+				let dates = media.items.compactMap { MediaCaptureDate.date(forReference: $0.reference) }
+				if dates.isEmpty == false { above.append(.photos(dates)) }
+			}
+		}
+		return PhotoDateFinder().guess(carouselDates: carouselDates, current: current, above: above, noteDate: noteDate)
+	}
+
+	/// Headings, toggle headers and lines that are bold from end to end.
+	private static func isSectionStart(_ block: TextBlock) -> Bool {
+		switch block.style {
+		case .title, .description, .heading3, .heading4, .heading5, .heading6, .toggleHeader:
+			return true
+		case .text, .listBullet, .checkbox, .toggle:
+			break
+		case .code:
+			return false
+		}
+		let text = block.text
+		guard text.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else { return false }
+		var allBold = true
+		text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { attrs, range, stop in
+			let piece = (text.string as NSString).substring(with: range)
+			guard piece.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false else { return }
+			if (attrs[.appInlineBold] as? Bool) == true { return }
+			if let font = attrs[.font] as? UIFont {
+				let traits = font.fontDescriptor.symbolicTraits
+				let weight = (font.fontDescriptor.object(forKey: .traits) as? [UIFontDescriptor.TraitKey: Any])?[.weight] as? CGFloat ?? 0
+				if traits.contains(.traitBold) || weight >= UIFont.Weight.semibold.rawValue { return }
+			}
+			allBold = false
+			stop.pointee = true
+		}
+		return allBold
+	}
+
+	/// Assets picked in "Photos from this day", copied into the note like picker results.
+	private func insertPickedAssets(_ assets: [PHAsset]) {
+		let loaders: [(@escaping (PickedMedia?) -> Void) -> Void] = assets.map { asset in
+			{ [weak self] completion in
+				guard let self else { completion(nil); return }
+				if asset.mediaType == .video {
+					self.persistVideoAsset(localIdentifier: asset.localIdentifier) { completion($0.map { .video($0) }) }
+				} else {
+					self.persistImageAsset(localIdentifier: asset.localIdentifier) { completion($0.map { .image($0) }) }
+				}
+			}
+		}
+		loadAndInsertPickedMedia(loaders)
+	}
+
+	private func presentSystemMediaPicker(imagesOnly: Bool) {
 		var configuration = PHPickerConfiguration(photoLibrary: .shared())
 		// Several photos at once: they land as one carousel block.
 		configuration.selectionLimit = 0
@@ -2317,21 +2762,32 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 
 	func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
 		dismiss(animated: true)
+		loadAndInsertPickedMedia(results.map { result in
+			{ [weak self] completion in
+				guard let self else { completion(nil); return }
+				self.loadPickedMedia(result, completion: completion)
+			}
+		})
+	}
+
+	/// Copies picked media into the note, in the order picked: into the carousel the
+	/// picker was opened from, or as new blocks after the row it was opened on.
+	private func loadAndInsertPickedMedia(_ loaders: [(@escaping (PickedMedia?) -> Void) -> Void]) {
 		let appendTo = pendingMediaAppendToBlockId
 		pendingMediaAppendToBlockId = nil
-		guard !results.isEmpty, let afterId = pendingMediaInsertAfterBlockId else {
+		guard !loaders.isEmpty, let afterId = pendingMediaInsertAfterBlockId else {
 			pendingMediaInsertAfterBlockId = nil
 			return
 		}
 		pendingMediaInsertAfterBlockId = nil
 
-		// Every result loads on its own; the slots keep the order the person picked.
-		var picked = [PickedMedia?](repeating: nil, count: results.count)
+		// Every item loads on its own; the slots keep the order the person picked.
+		var picked = [PickedMedia?](repeating: nil, count: loaders.count)
 		let lock = NSLock()
 		let group = DispatchGroup()
-		for (index, result) in results.enumerated() {
+		for (index, load) in loaders.enumerated() {
 			group.enter()
-			loadPickedMedia(result) { media in
+			load { media in
 				lock.lock(); picked[index] = media; lock.unlock()
 				group.leave()
 			}
@@ -2385,7 +2841,7 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 	/// carousel, each video its own block, and an empty text row closes the run.
 	private func insertPickedMedia(_ picked: [PickedMedia], afterBlockId: String) {
 		guard !picked.isEmpty else { return }
-		registerStructuralUndo(actionName: "Insert Media")
+		registerStructuralUndo(actionName: L.t("editor.undo.insert"))
 		var previousId = afterBlockId
 		var photos: [MediaItem] = []
 		func flushPhotos() {
@@ -2457,7 +2913,7 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 
 	private func insertDroppedImageData(_ data: Data, at row: Int) {
 		guard let reference = persistPickedImageData(data: data) else { return }
-		registerStructuralUndo(actionName: "Drop Image")
+		registerStructuralUndo(actionName: L.t("editor.undo.insert"))
 		let media = Block(content: .media(MediaBlock(kind: .image, reference: reference, displayStyle: .medium)))
 		let clamped = max(0, min(row, document.order.count))
 		_ = document.insert(media, at: clamped)
@@ -2476,11 +2932,17 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 		return MediaReferenceResolver.makeMediaReference(filename: filename)
 	}
 
-	private func persistPickedImageData(data: Data) -> String? {
+	/// Saves picked image bytes as a JPEG in the media folder. Re-encoding drops the
+	/// metadata; the capture date alone is written back, so the photo sheet can later
+	/// open on the day of the photos already in a note.
+	private func persistPickedImageData(data: Data, captureDate: Date? = nil) -> String? {
 		let mediaDir = MediaReferenceResolver.mediaDirectory()
 		let filename = "\(UUID().uuidString).jpg"
 		let destination = mediaDir.appendingPathComponent(filename)
-		if let image = UIImage(data: data), let jpeg = image.jpegData(compressionQuality: 0.92) {
+		if let image = UIImage(data: data), var jpeg = image.jpegData(compressionQuality: 0.92) {
+			if let date = MediaCaptureDate.date(inImageData: data) ?? captureDate {
+				jpeg = MediaCaptureDate.stamp(jpeg: jpeg, with: date)
+			}
 			try? jpeg.write(to: destination, options: [.atomic])
 			return MediaReferenceResolver.makeMediaReference(filename: filename)
 		}
@@ -2498,12 +2960,13 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 		options.isNetworkAccessAllowed = true
 		options.deliveryMode = .highQualityFormat
 		options.version = .current
+		let captureDate = asset.creationDate
 		PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { [weak self] data, _, _, _ in
 			guard let self, let data else {
 				completion(nil)
 				return
 			}
-			completion(self.persistPickedImageData(data: data))
+			completion(self.persistPickedImageData(data: data, captureDate: captureDate))
 		}
 	}
 
@@ -2566,7 +3029,11 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
     }
     
     func tableView(_ tableView: UITableView, itemsForBeginning session: UIDragSession, at indexPath: IndexPath) -> [UIDragItem] {
-        let blockId = document.order[indexPath.row]
+        dragItems(forRow: indexPath.row)
+    }
+
+    fileprivate func dragItems(forRow row: Int) -> [UIDragItem] {
+        let blockId = document.order[row]
         // Internal reorder works through localObject; the provider is what EXTERNAL
         // drop targets (Finder, other apps) receive — so vend real content, not the
         // block id: the media file for media blocks, the text for text blocks.
@@ -2635,6 +3102,10 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
             }
             return UITableViewDropProposal(operation: .copy, intent: .insertAtDestinationIndexPath)
         }
+        // On the Mac blocks move with their grip, not with a system drag.
+        if isMacRuntime() {
+            return UITableViewDropProposal(operation: .cancel)
+        }
         guard let indexPath = destinationIndexPath,
               let cell = tableView.cellForRow(at: indexPath) else {
             return UITableViewDropProposal(operation: .move, intent: .insertAtDestinationIndexPath)
@@ -2675,6 +3146,7 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
 					return false
 				}()
 				if canMerge {
+					registerStructuralUndo(actionName: L.t("editor.undo.move"))
 					service.merge(firstBlockId: targetId, secondBlockId: blockId)
 					tableView.reloadData()
 					scheduleBlocksChanged(immediate: true)
@@ -2693,6 +3165,9 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
         
         let adjustedDestinationIndexPath = IndexPath(row: adjustedDestinationRow, section: destinationIndexPath.section)
         
+        if adjustedDestinationRow != sourceIndexPath.row {
+            registerStructuralUndo(actionName: L.t("editor.undo.move"))
+        }
         tableView.performBatchUpdates {
             document.move(blockId: blockId, to: adjustedDestinationRow)
             tableView.moveRow(at: sourceIndexPath, to: adjustedDestinationIndexPath)
@@ -2875,8 +3350,344 @@ final class BlocksEditorViewController: UIViewController, UITableViewDataSource,
     }
     
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        true
+        // The list's scrolling waits for the grip instead (see setUpPointerReorder).
+        if gestureRecognizer === reorderPan, otherGestureRecognizer === tableView.panGestureRecognizer { return false }
+        if otherGestureRecognizer === reorderPan, gestureRecognizer === tableView.panGestureRecognizer { return false }
+        return true
     }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === reorderPan {
+            // Only a press that starts on the visible grip moves a block.
+            guard reorderGrip.isHidden == false, reorderGripRow != nil else { return false }
+            let location = gestureRecognizer.location(in: tableView)
+            let translation = (gestureRecognizer as? UIPanGestureRecognizer)?.translation(in: tableView) ?? .zero
+            let start = CGPoint(x: location.x - translation.x, y: location.y - translation.y)
+            return reorderGripHitArea.contains(start)
+        }
+        if pointerReorder != nil { return false }
+        // Holding the grip is the start of a move, not of a selection.
+        if gestureRecognizer is UILongPressGestureRecognizer, reorderGripRow != nil,
+           reorderGripHitArea.contains(gestureRecognizer.location(in: tableView)) { return false }
+        return true
+    }
+}
+
+// MARK: - Moving blocks with the pointer (Mac)
+
+extension BlocksEditorViewController {
+	fileprivate struct PointerReorder {
+		let blockId: String
+		let sourceRow: Int
+		let snapshot: UIView
+		let grabOffsetY: CGFloat
+		/// The pointer in the editor's own view, so the list can scroll under it.
+		var pointerInView: CGPoint
+		var destinationRow: Int?
+		var displayLink: CADisplayLink?
+	}
+
+	fileprivate func setUpPointerReorder() {
+		let hover = UIHoverGestureRecognizer(target: self, action: #selector(handleReorderHover(_:)))
+		tableView.addGestureRecognizer(hover)
+		reorderGrip.isHidden = true
+		reorderGrip.isUserInteractionEnabled = false
+		// On the list, not on the grip: the grip moves and fades while dragging,
+		// and a view that moves away from the pointer loses the drag.
+		let pan = UIPanGestureRecognizer(target: self, action: #selector(handleReorderPan(_:)))
+		pan.maximumNumberOfTouches = 1
+		pan.delegate = self
+		tableView.addGestureRecognizer(pan)
+		// Scrolling waits for it, which fails at once unless the press is on the grip.
+		tableView.panGestureRecognizer.require(toFail: pan)
+		reorderPan = pan
+		tableView.addSubview(reorderGrip)
+		tableView.addSubview(reorderIndicator)
+		// Photos and videos still drag out to Finder and other apps.
+		tableView.addInteraction(UIDragInteraction(delegate: self))
+	}
+
+	@objc fileprivate func handleReorderHover(_ gesture: UIHoverGestureRecognizer) {
+		guard pointerReorder == nil else { return }
+		switch gesture.state {
+		case .began, .changed:
+			let location = gesture.location(in: tableView)
+			let pointer = gesture.location(in: view)
+			lastPointerLocation = pointer
+			if let quiet = gripQuietLocation {
+				guard hypot(pointer.x - quiet.x, pointer.y - quiet.y) > 6 else { return }
+				gripQuietLocation = nil
+			}
+			// On the grip it stays on its block, so pressing it and starting to move
+			// can't hand it to the block above or below.
+			if reorderGrip.isHidden == false, reorderGripHitArea.contains(location) {
+				reorderGripHideWork?.cancel()
+				return
+			}
+			guard isSelectionMode == false,
+				  let indexPath = tableView.indexPathForRow(at: location),
+				  indexPath.row < document.order.count else {
+				hideReorderGrip()
+				return
+			}
+			showReorderGrip(at: indexPath.row)
+		default:
+			// Pressing the mouse button ends hovering too: leave the grip up long
+			// enough for that press to pick it up.
+			let onGrip = lastPointerLocation.map { reorderGripHitArea.contains(view.convert($0, to: tableView)) } ?? false
+			scheduleReorderGripHide(after: onGrip ? 3 : 0.4)
+		}
+	}
+
+	private func scheduleReorderGripHide(after delay: TimeInterval) {
+		reorderGripHideWork?.cancel()
+		let work = DispatchWorkItem { [weak self] in
+			guard let self, self.pointerReorder == nil else { return }
+			self.hideReorderGrip()
+		}
+		reorderGripHideWork = work
+		DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+	}
+
+	fileprivate var reorderGripHitArea: CGRect {
+		reorderGrip.frame.insetBy(dx: -6, dy: -6)
+	}
+
+	/// Typing, selecting and scrolling put the grip away, and a pointer resting on the
+	/// note does not bring it back: only moving it does.
+	fileprivate func hideReorderGripUntilPointerMoves() {
+		guard pointerReorder == nil else { return }
+		gripQuietLocation = lastPointerLocation
+		if reorderGripRow != nil { hideReorderGrip() }
+	}
+
+	fileprivate func showReorderGrip(at row: Int) {
+		let rect = tableView.rectForRow(at: IndexPath(row: row, section: 0))
+		let isMedia: Bool = {
+			if case .media? = document.block(id: document.order[row])?.content { return true }
+			return false
+		}()
+		// Beside the first line of text, or near the top of a photo, in the margin
+		// left of the row's card.
+		let firstLine = (tableView.cellForRow(at: IndexPath(row: row, section: 0)) as? BlockCell)?.firstLineCenterY ?? 18
+		let centerY = rect.minY + (isMedia ? 22 : min(rect.height / 2, firstLine))
+		let width: CGFloat = 20
+		let frame = CGRect(x: EditorRowMetrics.sideMargin - 5 - width, y: centerY - 12, width: width, height: 24)
+		let appears = reorderGrip.isHidden
+		UIView.performWithoutAnimation { reorderGrip.frame = frame }
+		reorderGripRow = row
+		tableView.bringSubviewToFront(reorderGrip)
+		reorderGrip.isHidden = false
+		if appears {
+			reorderGrip.alpha = 0
+			UIView.animate(withDuration: 0.15, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+				self.reorderGrip.alpha = 1
+			}
+		}
+		// A pointer left resting on the text is not about to move a block.
+		scheduleReorderGripHide(after: 1.5)
+	}
+
+	fileprivate func hideReorderGrip() {
+		reorderGripHideWork?.cancel()
+		reorderGrip.isHidden = true
+		reorderGripRow = nil
+	}
+
+	@objc fileprivate func handleReorderPan(_ gesture: UIPanGestureRecognizer) {
+		switch gesture.state {
+		case .began:
+			beginPointerReorder(at: gesture.location(in: view))
+		case .changed:
+			guard pointerReorder != nil else { return }
+			pointerReorder?.pointerInView = gesture.location(in: view)
+			updatePointerReorder()
+		case .ended:
+			endPointerReorder(commit: true)
+		default:
+			endPointerReorder(commit: false)
+		}
+	}
+
+	private func beginPointerReorder(at pointerInView: CGPoint) {
+		guard let row = reorderGripRow, row < document.order.count else { return }
+		view.endEditing(true)
+		let indexPath = IndexPath(row: row, section: 0)
+		tableView.layoutIfNeeded()
+		guard let cell = tableView.cellForRow(at: indexPath),
+			  let snapshot = cell.snapshotView(afterScreenUpdates: false) else { return }
+		snapshot.frame = cell.frame
+		// The snapshot is see-through: give it the page behind it, so it reads as
+		// a card lifted above the text it passes over.
+		snapshot.backgroundColor = KonuqEditor.theme.background
+		snapshot.layer.cornerRadius = 10
+		snapshot.layer.shadowColor = UIColor.black.cgColor
+		snapshot.layer.shadowOpacity = 0.18
+		snapshot.layer.shadowRadius = 10
+		snapshot.layer.shadowOffset = CGSize(width: 0, height: 4)
+		snapshot.isUserInteractionEnabled = false
+		tableView.addSubview(snapshot)
+		cell.alpha = 0.3
+		reorderGrip.alpha = 0
+		reorderGripHideWork?.cancel()
+		tableView.isScrollEnabled = false
+
+		let pointerInTable = view.convert(pointerInView, to: tableView)
+		var reorder = PointerReorder(
+			blockId: document.order[row],
+			sourceRow: row,
+			snapshot: snapshot,
+			grabOffsetY: pointerInTable.y - cell.frame.minY,
+			pointerInView: pointerInView,
+			destinationRow: nil,
+			displayLink: nil
+		)
+		let link = CADisplayLink(target: self, selector: #selector(handleReorderAutoscroll))
+		link.add(to: .main, forMode: .common)
+		reorder.displayLink = link
+		pointerReorder = reorder
+		UIView.animate(withDuration: 0.15) { snapshot.transform = CGAffineTransform(scaleX: 1.01, y: 1.01) }
+	}
+
+	private func updatePointerReorder() {
+		guard var reorder = pointerReorder else { return }
+		let pointer = view.convert(reorder.pointerInView, to: tableView)
+		reorder.snapshot.center.y = pointer.y - reorder.grabOffsetY + reorder.snapshot.bounds.height / 2
+		reorder.destinationRow = reorderDestination(for: pointer, source: reorder.sourceRow)
+		pointerReorder = reorder
+
+		guard let destination = reorder.destinationRow else {
+			reorderIndicator.isHidden = true
+			return
+		}
+		let count = document.order.count
+		let y: CGFloat = destination < count
+			? tableView.rectForRow(at: IndexPath(row: destination, section: 0)).minY
+			: tableView.rectForRow(at: IndexPath(row: count - 1, section: 0)).maxY
+		let inset = EditorRowMetrics.sideMargin + EditorRowMetrics.cardPadding
+		reorderIndicator.frame = CGRect(x: inset, y: y - 1.5, width: tableView.bounds.width - 2 * inset, height: 3)
+		tableView.bringSubviewToFront(reorderIndicator)
+		tableView.bringSubviewToFront(reorder.snapshot)
+		reorderIndicator.isHidden = false
+	}
+
+	/// Where the block would go: before the returned row, or at the end when it
+	/// equals the block count. `nil` when it would land where it already is.
+	private func reorderDestination(for pointer: CGPoint, source: Int) -> Int? {
+		let count = document.order.count
+		guard count > 0 else { return nil }
+		let destination: Int
+		if let indexPath = tableView.indexPathForRow(at: pointer) {
+			let rect = tableView.rectForRow(at: indexPath)
+			destination = pointer.y < rect.midY ? indexPath.row : indexPath.row + 1
+		} else {
+			let first = tableView.rectForRow(at: IndexPath(row: 0, section: 0))
+			destination = pointer.y < first.minY ? 0 : count
+		}
+		if destination == source || destination == source + 1 { return nil }
+		return destination
+	}
+
+	/// Scrolls the list while the pointer is near its top or bottom edge.
+	@objc fileprivate func handleReorderAutoscroll() {
+		guard let reorder = pointerReorder else { return }
+		let pointer = view.convert(reorder.pointerInView, to: tableView)
+		let visibleTop = tableView.contentOffset.y + tableView.adjustedContentInset.top
+		let visibleBottom = tableView.contentOffset.y + tableView.bounds.height - tableView.adjustedContentInset.bottom
+		let edge: CGFloat = 60
+		var step: CGFloat = 0
+		if pointer.y < visibleTop + edge {
+			step = -max(2, (visibleTop + edge - pointer.y) / 4)
+		} else if pointer.y > visibleBottom - edge {
+			step = max(2, (pointer.y - (visibleBottom - edge)) / 4)
+		}
+		guard step != 0 else { return }
+		let minOffset = -tableView.adjustedContentInset.top
+		let maxOffset = max(minOffset, tableView.contentSize.height + tableView.adjustedContentInset.bottom - tableView.bounds.height)
+		let next = min(max(tableView.contentOffset.y + step, minOffset), maxOffset)
+		guard next != tableView.contentOffset.y else { return }
+		tableView.contentOffset.y = next
+		updatePointerReorder()
+	}
+
+	private func endPointerReorder(commit: Bool) {
+		guard let reorder = pointerReorder else { return }
+		pointerReorder = nil
+		reorder.displayLink?.invalidate()
+		reorderIndicator.isHidden = true
+		hideReorderGrip()
+		reorderGrip.alpha = 1
+		tableView.isScrollEnabled = true
+
+		var finalRow = reorder.sourceRow
+		if commit, let destination = reorder.destinationRow,
+		   let source = document.order.firstIndex(of: reorder.blockId) {
+			let target = destination > source ? destination - 1 : destination
+			if target != source {
+				registerStructuralUndo(actionName: L.t("editor.undo.move"))
+				tableView.performBatchUpdates {
+					document.move(blockId: reorder.blockId, to: target)
+					tableView.moveRow(at: IndexPath(row: source, section: 0), to: IndexPath(row: target, section: 0))
+				}
+				scheduleBlocksChanged(immediate: true)
+				finalRow = target
+			}
+		}
+
+		tableView.layoutIfNeeded()
+		let finalIndexPath = IndexPath(row: finalRow, section: 0)
+		let finalFrame = tableView.rectForRow(at: finalIndexPath)
+		UIView.animate(withDuration: 0.2, animations: {
+			reorder.snapshot.transform = .identity
+			reorder.snapshot.frame.origin.y = finalFrame.minY
+		}, completion: { [weak self] _ in
+			reorder.snapshot.removeFromSuperview()
+			guard let self else { return }
+			for cell in self.tableView.visibleCells { cell.alpha = 1 }
+		})
+	}
+}
+
+extension BlocksEditorViewController: UIDragInteractionDelegate {
+	func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: UIDragSession) -> [UIDragItem] {
+		guard isSelectionMode == false, pointerReorder == nil else { return [] }
+		let location = session.location(in: tableView)
+		guard let indexPath = tableView.indexPathForRow(at: location),
+			  indexPath.row < document.order.count,
+			  case .media? = document.block(id: document.order[indexPath.row])?.content else { return [] }
+		return dragItems(forRow: indexPath.row)
+	}
+
+	func dragInteraction(_ interaction: UIDragInteraction, previewForLifting item: UIDragItem, session: UIDragSession) -> UITargetedDragPreview? {
+		guard let blockId = item.localObject as? String,
+			  let row = document.order.firstIndex(of: blockId),
+			  let cell = tableView.cellForRow(at: IndexPath(row: row, section: 0)) else { return nil }
+		return UITargetedDragPreview(view: cell)
+	}
+}
+
+/// The handle beside a block that moves it when dragged.
+final class BlockReorderGrip: UIView {
+	private let imageView = UIImageView()
+
+	override init(frame: CGRect) {
+		super.init(frame: frame)
+		let config = UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
+		imageView.image = UIImage(systemName: "line.3.horizontal", withConfiguration: config)
+		imageView.tintColor = KonuqEditor.theme.secondaryText
+		imageView.contentMode = .center
+		imageView.translatesAutoresizingMaskIntoConstraints = false
+		addSubview(imageView)
+		NSLayoutConstraint.activate([
+			imageView.centerXAnchor.constraint(equalTo: centerXAnchor),
+			imageView.centerYAnchor.constraint(equalTo: centerYAnchor)
+		])
+		layer.cornerRadius = 5
+		isAccessibilityElement = false
+		addInteraction(UIPointerInteraction(delegate: nil))
+	}
+
+	required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
 private extension UIFont {
@@ -2885,4 +3696,14 @@ private extension UIFont {
         guard let descriptor = fontDescriptor.withSymbolicTraits(newTraits) else { return self }
         return UIFont(descriptor: descriptor, size: pointSize)
     }
+}
+
+
+/// Tells the editor when a sheet it presented is swiped away.
+final class SheetDismissalObserver: NSObject, UIAdaptivePresentationControllerDelegate {
+	var onDismiss: (() -> Void)?
+
+	func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+		onDismiss?()
+	}
 }

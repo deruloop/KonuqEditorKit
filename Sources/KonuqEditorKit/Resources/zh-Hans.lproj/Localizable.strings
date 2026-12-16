@@ -30,3 +30,27 @@
 "editor.location.add" = "添加";
 "editor.location.color" = "颜色";
 "editor.color.custom" = "自定义颜色";
+
+/* Photos from this day */
+"editor.dayphotos.source.line" = "来自“%@”";
+"editor.dayphotos.source.carousel" = "来自此轮播中的照片";
+"editor.dayphotos.source.photos_above" = "来自上方的照片";
+"editor.dayphotos.source.note" = "来自笔记的日期";
+"editor.dayphotos.all" = "所有照片";
+"editor.dayphotos.add" = "添加";
+"editor.dayphotos.add_count" = "添加 %d 项";
+"editor.dayphotos.empty" = "这一天没有照片";
+"editor.dayphotos.empty_range" = "这几天没有照片";
+"editor.dayphotos.limited" = "只显示你允许访问的照片。";
+"editor.dayphotos.limited.manage" = "选择更多";
+"editor.dayphotos.previous" = "前一天";
+"editor.dayphotos.next" = "后一天";
+"editor.dayphotos.choose_date" = "选择日期";
+
+/* Names of undo steps, shown after "Undo" in the Mac's Edit menu */
+"editor.undo.typing" = "键入";
+"editor.undo.paste" = "粘贴";
+"editor.undo.delete" = "删除";
+"editor.undo.change" = "更改";
+"editor.undo.insert" = "插入";
+"editor.undo.move" = "移动";

@@ -30,3 +30,27 @@
 "editor.location.add" = "Toevoegen";
 "editor.location.color" = "Kleur";
 "editor.color.custom" = "Eigen kleur";
+
+/* Photos from this day */
+"editor.dayphotos.source.line" = "Uit ‘%@’";
+"editor.dayphotos.source.carousel" = "Uit de foto’s in deze carrousel";
+"editor.dayphotos.source.photos_above" = "Uit de foto’s hierboven";
+"editor.dayphotos.source.note" = "Uit de datum van de notitie";
+"editor.dayphotos.all" = "Alle foto’s";
+"editor.dayphotos.add" = "Voeg toe";
+"editor.dayphotos.add_count" = "Voeg %d toe";
+"editor.dayphotos.empty" = "Geen foto’s op deze dag";
+"editor.dayphotos.empty_range" = "Geen foto’s op deze dagen";
+"editor.dayphotos.limited" = "Alleen de foto’s waartoe je toegang hebt gegeven worden getoond.";
+"editor.dayphotos.limited.manage" = "Kies meer";
+"editor.dayphotos.previous" = "Vorige dag";
+"editor.dayphotos.next" = "Volgende dag";
+"editor.dayphotos.choose_date" = "Kies een datum";
+
+/* Names of undo steps, shown after "Undo" in the Mac's Edit menu */
+"editor.undo.typing" = "Typen";
+"editor.undo.paste" = "Plakken";
+"editor.undo.delete" = "Verwijderen";
+"editor.undo.change" = "Wijziging";
+"editor.undo.insert" = "Invoegen";
+"editor.undo.move" = "Verplaatsen";

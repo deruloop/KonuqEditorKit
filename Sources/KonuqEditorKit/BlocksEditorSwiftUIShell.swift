@@ -75,6 +75,9 @@ public final class BlocksEditorShellModel: ObservableObject {
     @Published public var isSelectionMode = false
     @Published public var selectedCount = 0
     @Published public var blocks: [EditorBlockSnapshot] = []
+    /// Whether the note has a step to undo or to redo, for the host's own buttons.
+    @Published public private(set) var canUndo = false
+    @Published public private(set) var canRedo = false
 
     fileprivate weak var controller: BlocksEditorViewController?
     private var pendingSetBlocks: [EditorBlockSnapshot]?
@@ -84,10 +87,37 @@ public final class BlocksEditorShellModel: ObservableObject {
         didSet { controller?.onDictationInterrupted = onDictationInterrupted }
     }
 
+    /// When the note was created. The photo sheet opens on this day when the text
+    /// names none, and relative words ("yesterday") count from it.
+    public var noteDate: Date? {
+        didSet { controller?.noteDate = noteDate }
+    }
+
+    /// Tags offered while a `#tag` is typed, in the order to show them (the app's
+    /// own tag order, say). Tags already written in the note are offered too.
+    public var knownTags: [String] = [] {
+        didSet { controller?.knownTags = knownTags }
+    }
+
     public init() {}
 
     public func done() {
         controller?.setSelectionMode(false)
+    }
+
+    /// Takes back the last step: a stretch of typing, a paste, a deleted or moved
+    /// block. The same history as ⌘Z, shake and the three-finger swipe.
+    public func undo() {
+        controller?.performDocumentUndo()
+    }
+
+    public func redo() {
+        controller?.performDocumentRedo()
+    }
+
+    fileprivate func setUndoState(canUndo: Bool, canRedo: Bool) {
+        if self.canUndo != canUndo { self.canUndo = canUndo }
+        if self.canRedo != canRedo { self.canRedo = canRedo }
     }
 
     func deleteSelected() {
@@ -370,6 +400,9 @@ private struct BlocksEditorViewControllerRepresentable: UIViewControllerRepresen
         controller.onBlocksChanged = { [weak coordinator = context.coordinator] snapshots in
             coordinator?.publishBlocks(snapshots)
         }
+        controller.onUndoStateChange = { [weak coordinator = context.coordinator] canUndo, canRedo in
+            coordinator?.publishUndoState(canUndo: canUndo, canRedo: canRedo)
+        }
         controller.onCopyShortcut = onCopySelection
         controller.onCutShortcut = onCutSelection
         context.coordinator.attach(controller: controller)
@@ -402,6 +435,8 @@ private struct BlocksEditorViewControllerRepresentable: UIViewControllerRepresen
             self.controller = controller
             model.controller = controller
             controller.onDictationInterrupted = model.onDictationInterrupted
+            controller.noteDate = model.noteDate
+            controller.knownTags = model.knownTags
             if let pending = model.consumePendingSetBlocks() {
                 controller.setBlocks(pending)
             }
@@ -412,6 +447,12 @@ private struct BlocksEditorViewControllerRepresentable: UIViewControllerRepresen
                 guard let self else { return }
                 self.model.isSelectionMode = isSelectionMode
                 self.model.selectedCount = selectedCount
+            }
+        }
+
+        func publishUndoState(canUndo: Bool, canRedo: Bool) {
+            DispatchQueue.main.async { [weak self] in
+                self?.model.setUndoState(canUndo: canUndo, canRedo: canRedo)
             }
         }
 

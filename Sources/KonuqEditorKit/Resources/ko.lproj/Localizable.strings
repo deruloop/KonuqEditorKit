@@ -30,3 +30,27 @@
 "editor.location.add" = "추가";
 "editor.location.color" = "색상";
 "editor.color.custom" = "사용자 지정 색상";
+
+/* Photos from this day */
+"editor.dayphotos.source.line" = "“%@”에서";
+"editor.dayphotos.source.carousel" = "이 캐러셀의 사진에서";
+"editor.dayphotos.source.photos_above" = "위의 사진에서";
+"editor.dayphotos.source.note" = "메모 날짜에서";
+"editor.dayphotos.all" = "모든 사진";
+"editor.dayphotos.add" = "추가";
+"editor.dayphotos.add_count" = "%d개 추가";
+"editor.dayphotos.empty" = "이 날의 사진이 없습니다";
+"editor.dayphotos.empty_range" = "이 기간의 사진이 없습니다";
+"editor.dayphotos.limited" = "접근을 허용한 사진만 표시됩니다.";
+"editor.dayphotos.limited.manage" = "더 선택하기";
+"editor.dayphotos.previous" = "이전 날";
+"editor.dayphotos.next" = "다음 날";
+"editor.dayphotos.choose_date" = "날짜 선택";
+
+/* Names of undo steps, shown after "Undo" in the Mac's Edit menu */
+"editor.undo.typing" = "입력";
+"editor.undo.paste" = "붙여넣기";
+"editor.undo.delete" = "삭제";
+"editor.undo.change" = "변경";
+"editor.undo.insert" = "삽입";
+"editor.undo.move" = "이동";

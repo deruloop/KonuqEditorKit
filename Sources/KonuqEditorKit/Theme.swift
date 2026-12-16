@@ -17,6 +17,11 @@ public struct KonuqEditorTheme {
 	public var secondaryText: UIColor
 	/// Background colors used for inline `#tags`, cycled by a hash of the tag. Provide at least one.
 	public var tagColors: [UIColor]
+	/// Background and text color of one tag. Return nil to fall back to `tagColors`. Use it
+	/// when the host app keeps its own color per tag, so a tag looks the same everywhere.
+	public var tagStyle: ((_ tag: String) -> (background: UIColor, text: UIColor)?)?
+	/// Background of the editor page. Use a dynamic color to match the host app in dark mode.
+	public var background: UIColor
 
 	public init(
 		displayFont: @escaping (CGFloat, UIFont.Weight) -> UIFont,
@@ -24,7 +29,8 @@ public struct KonuqEditorTheme {
 		accent: UIColor,
 		primaryText: UIColor,
 		secondaryText: UIColor,
-		tagColors: [UIColor]
+		tagColors: [UIColor],
+		background: UIColor = .systemBackground
 	) {
 		self.displayFont = displayFont
 		self.textFont = textFont
@@ -32,6 +38,8 @@ public struct KonuqEditorTheme {
 		self.primaryText = primaryText
 		self.secondaryText = secondaryText
 		self.tagColors = tagColors
+		self.background = background
+		self.tagStyle = nil
 	}
 }
 
@@ -87,6 +95,13 @@ public enum KonuqEditor {
 	/// in-app language picker, otherwise the editor stays on the system language
 	/// while the rest of the app switches.
 	public static var preferredLanguageCode: String?
+
+	/// The photo button first shows the photos taken on the day the note is about
+	/// ("Photos from this day"), with the system picker one tap away. Needs
+	/// `NSPhotoLibraryUsageDescription` in the host's Info.plist and asks for access
+	/// to the library the first time; without either, the system picker opens as
+	/// before. Set to false to always use the system picker.
+	public static var suggestsPhotosByDay = true
 }
 
 // The editor calls `UIFont.appSpaceGrotesk`/`appDMSans` throughout; route those through the

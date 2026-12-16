@@ -30,3 +30,27 @@
 "editor.location.add" = "Hinzufügen";
 "editor.location.color" = "Farbe";
 "editor.color.custom" = "Eigene Farbe";
+
+/* Photos from this day */
+"editor.dayphotos.source.line" = "Aus „%@“";
+"editor.dayphotos.source.carousel" = "Aus den Fotos in diesem Karussell";
+"editor.dayphotos.source.photos_above" = "Aus den Fotos weiter oben";
+"editor.dayphotos.source.note" = "Aus dem Datum der Notiz";
+"editor.dayphotos.all" = "Alle Fotos";
+"editor.dayphotos.add" = "Hinzufügen";
+"editor.dayphotos.add_count" = "%d hinzufügen";
+"editor.dayphotos.empty" = "Keine Fotos an diesem Tag";
+"editor.dayphotos.empty_range" = "Keine Fotos an diesen Tagen";
+"editor.dayphotos.limited" = "Nur die Fotos, auf die du Zugriff erlaubt hast, werden angezeigt.";
+"editor.dayphotos.limited.manage" = "Weitere auswählen";
+"editor.dayphotos.previous" = "Vorheriger Tag";
+"editor.dayphotos.next" = "Nächster Tag";
+"editor.dayphotos.choose_date" = "Datum wählen";
+
+/* Names of undo steps, shown after "Undo" in the Mac's Edit menu */
+"editor.undo.typing" = "Texteingabe";
+"editor.undo.paste" = "Einsetzen";
+"editor.undo.delete" = "Löschen";
+"editor.undo.change" = "Änderung";
+"editor.undo.insert" = "Einfügen";
+"editor.undo.move" = "Bewegen";
