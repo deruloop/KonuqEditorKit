@@ -265,7 +265,7 @@ extension NoteTextView {
 	private func blockCommands(for range: NSRange) -> [NoteCommand] {
 		var commands: [NoteCommand] = []
 		if let photos = object(in: paragraphRange(at: range.location))?.view as? PhotoView, range.length == 2 {
-			let index = photos.index, count = photos.attachment.items.count
+			let index = photos.pressed ?? photos.front, count = photos.attachment.items.count
 			commands.append(NoteCommand(title: "Add photos", image: "photo.badge.plus", words: "image") { _ in photos.onAdd?() })
 			if count > 1 {
 				if index > 0 { commands.append(NoteCommand(title: "Move photo left", image: "arrow.left") { _ in photos.move(index, by: -1) }) }
@@ -571,7 +571,13 @@ extension NoteTextView {
 		case .ended:
 			let moved = hypot(point.x - liftStart.x, point.y - liftStart.y) > 12
 			endDrag(drops: moved)
-			if !moved { leaveBlocks(); openBlockMenu(at: location) }
+			if !moved {
+				leaveBlocks()
+				let photos = view as? PhotoView
+				photos?.pressed = photos?.photo(at: recognizer.location(in: view))
+				openBlockMenu(at: location)
+				photos?.pressed = nil
+			}
 		default: endDrag(drops: false)
 		}
 	}

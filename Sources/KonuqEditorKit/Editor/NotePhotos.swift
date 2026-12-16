@@ -4,7 +4,8 @@ import Photos
 import UIKit
 
 /// One photo, or several to swipe through. However many there are it is one object in the
-/// text with one size: resizing, moving and deleting are about the whole carousel.
+/// text with one size: resizing, moving and deleting are about the whole carousel. Smaller,
+/// a carousel keeps the text's whole width and the next photos fill what the first one leaves.
 final class PhotoAttachment: NoteObjectAttachment {
 	struct Item: Equatable {
 		var reference: String
@@ -15,7 +16,7 @@ final class PhotoAttachment: NoteObjectAttachment {
 	static let snaps: [CGFloat] = [0.25, 1 / 3, 0.5, 2 / 3, 0.75, 1]
 
 	var items: [Item]
-	/// Width as a part of the text's width.
+	/// Width of what is seen first, as a part of the text's width.
 	var fraction: CGFloat
 
 	init(items: [Item], fraction: CGFloat = 1) {
@@ -27,9 +28,12 @@ final class PhotoAttachment: NoteObjectAttachment {
 	required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
 	override func size(forWidth width: CGFloat) -> CGSize {
-		let own = (width * fraction).rounded(.down)
-		return CGSize(width: own, height: PhotoMetrics(items, width: own).height)
+		let own = (items.count > 1 ? width : width * fraction).rounded(.down)
+		return CGSize(width: own, height: metrics(width: own).height)
 	}
+
+	/// For the width of the object itself.
+	func metrics(width: CGFloat) -> PhotoMetrics { PhotoMetrics(items, width: width, fraction: items.count > 1 ? fraction : 1) }
 
 	override func makeView() -> NoteObjectView { PhotoView(self) }
 
@@ -54,9 +58,13 @@ struct PhotoMetrics {
 	static let minimumCaption: CGFloat = 32
 	static let captionInset = UIEdgeInsets(top: 7, left: 6, bottom: 5, right: 6)
 
-	/// Photos side by side: two when the carousel is wide enough for both to be worth looking at.
+	/// Photos side by side in a carousel of full size: two when both are worth looking at.
 	let columns: Int
+	/// Those photos together: what the corner resizes. The rest of the width shows the next ones.
+	let group: CGFloat
 	let page: CGFloat
+	/// How far the photos can be scrolled.
+	let scroll: CGFloat
 	let image: CGSize
 	let caption: CGFloat
 	let dots: CGFloat
@@ -64,10 +72,16 @@ struct PhotoMetrics {
 	var height: CGFloat { image.height + caption + dots }
 	var step: CGFloat { page + Self.gap }
 
-	init(_ items: [PhotoAttachment.Item], width: CGFloat) {
+	init(_ items: [PhotoAttachment.Item], width: CGFloat, fraction: CGFloat = 1) {
 		columns = items.count > 1 && width >= 560 ? 2 : 1
-		let page = ((width - CGFloat(columns - 1) * Self.gap) / CGFloat(columns)).rounded(.down)
+		// With the gaps counted in, half the width is two photos exactly and a third is three.
+		let group = (fraction * (width + Self.gap) - Self.gap).rounded(.down)
+		let page = ((group - CGFloat(columns - 1) * Self.gap) / CGFloat(columns)).rounded(.down)
+		self.group = group
 		self.page = page
+		let content = CGFloat(items.count) * (page + Self.gap) - Self.gap
+		// A point or two is rounding.
+		scroll = content > width + 2 ? content - width : 0
 		let size = items.first.flatMap { NotePicture.size(of: $0.reference) } ?? CGSize(width: 3, height: 2)
 		let aspect = min(max(size.height / max(size.width, 1), 0.3), items.count > 1 ? 1.25 : 1.6)
 		image = CGSize(width: page, height: (page * aspect).rounded())
@@ -79,7 +93,15 @@ struct PhotoMetrics {
 			)
 			return max((text.height + Self.captionInset.top + Self.captionInset.bottom).rounded(.up), Self.minimumCaption)
 		}.max() ?? Self.minimumCaption
-		dots = items.count > columns ? 18 : 0
+		dots = scroll > 0 ? 18 : 0
+	}
+
+	/// Where the photos come to rest: each at the left edge, and the last at the right one.
+	/// A rest very close to the end would be a swipe that does nothing, so the end replaces it.
+	var stops: [CGFloat] {
+		var stops = (0...max(Int(scroll / step), 0)).map { CGFloat($0) * step }
+		if scroll > 0, stops.count > 1, scroll - stops[stops.count - 1] < step * 0.25 { stops.removeLast() }
+		return scroll > 0 ? stops + [scroll] : [0]
 	}
 
 	static var captionFont: UIFont {
@@ -183,6 +205,9 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 	/// The last photo was removed: the block goes with it.
 	var onEmpty: (() -> Void)?
 
+	/// The photo that was held, while the menu for it is put together.
+	var pressed: Int?
+
 	private let pager = UIScrollView()
 	private var pages: [PhotoPage] = []
 	private let dots = UIPageControl()
@@ -195,11 +220,15 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 		pager.showsHorizontalScrollIndicator = false
 		pager.decelerationRate = .fast
 		pager.clipsToBounds = true
+		pager.contentInsetAdjustmentBehavior = .never
 		pager.delegate = self
 		dots.hidesForSinglePage = true
 		dots.currentPageIndicatorTintColor = KonuqEditor.theme.primaryText
 		dots.pageIndicatorTintColor = KonuqEditor.theme.secondaryText.withAlphaComponent(0.35)
-		dots.addAction(UIAction { [weak self] _ in self.map { $0.show($0.dots.currentPage, animated: true) } }, for: .valueChanged)
+		dots.addAction(UIAction { [weak self] _ in
+			guard let self, metrics.stops.indices.contains(dots.currentPage) else { return }
+			scroll(to: metrics.stops[dots.currentPage], animated: true)
+		}, for: .valueChanged)
 		addButton.addAction(UIAction { [weak self] _ in self?.onAdd?() }, for: .touchUpInside)
 		grip.isUserInteractionEnabled = false
 		grip.backgroundColor = .white
@@ -246,51 +275,126 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 	override var accessory: UIView? { didSet { pages.forEach { $0.caption.inputAccessoryView = accessory } } }
 	override var focusedField: UITextView? { pages.lazy.map(\.caption).first(where: \.isFirstResponder) }
 
-	private var metrics: PhotoMetrics { PhotoMetrics(attachment.items, width: bounds.width) }
+	private var metrics: PhotoMetrics { attachment.metrics(width: bounds.width) }
+
+	/// The page's margin on the right. A smaller carousel goes on into it, to the screen's edge.
+	var margin: CGFloat = 0 { didSet { if margin != oldValue { setNeedsLayout() } } }
+	private var overflow: CGFloat { isSmaller ? min(margin, (1 - attachment.fraction) * bounds.width) : 0 }
+	private var isSmaller: Bool { attachment.items.count > 1 && attachment.fraction < 1 }
 
 	override func layoutSubviews() {
 		super.layoutSubviews()
 		guard bounds.width > 0 else { return }
 		let metrics = metrics
-		let shown = index
-		pager.frame = CGRect(x: 0, y: 0, width: bounds.width, height: metrics.image.height + metrics.caption)
+		let shown = front
+		pager.frame = CGRect(x: 0, y: 0, width: bounds.width + overflow, height: metrics.image.height + metrics.caption)
+		pager.contentInset.right = overflow
 		pager.contentSize = CGSize(width: CGFloat(pages.count) * metrics.step - PhotoMetrics.gap, height: pager.frame.height)
-		let showsControls = metrics.page > 130
 		for (index, page) in pages.enumerated() {
 			page.frame = CGRect(x: CGFloat(index) * metrics.step, y: 0, width: metrics.page, height: pager.frame.height)
 			page.imageHeight = metrics.image.height
-			page.removeButton.isHidden = !showsControls
 		}
-		// Resizing keeps the same photo in view.
-		if !pager.isDragging, !pager.isDecelerating, step != metrics.step { show(shown, animated: false) }
-		step = metrics.step
-		dots.numberOfPages = max(pages.count - metrics.columns + 1, 1)
-		dots.currentPage = index
+		if let held {
+			// The photo under the finger stays where it is, even past the end of the carousel.
+			pager.contentOffset.x = CGFloat(held.index) * metrics.step - held.x
+			step = metrics.step
+		} else if step != metrics.step || (!isMoving && pager.contentOffset.x > metrics.scroll) {
+			// Another size keeps the same photo in view.
+			step = metrics.step
+			if !pager.isDragging, !pager.isDecelerating { show(shown, animated: false) }
+		}
+		dots.numberOfPages = metrics.stops.count
+		dots.currentPage = stop
 		dots.frame = CGRect(x: 0, y: pager.frame.maxY - 4, width: bounds.width, height: 22)
 		dots.isHidden = metrics.dots == 0
-		addButton.isHidden = !showsControls
-		addButton.frame = CGRect(x: bounds.width - 40, y: 8, width: 32, height: 32)
-		grip.frame = CGRect(x: bounds.width - 13, y: metrics.image.height - 38, width: 6, height: 28)
+		placeControls()
 	}
+
+	override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { bounds.contains(point) || pager.frame.contains(point) }
 
 	// MARK: Pages
 
 	private var step: CGFloat = 0
-	var index: Int { step > 0 ? min(max(Int((pager.contentOffset.x / step).rounded()), 0), max(pages.count - 1, 0)) : 0 }
+	private var isMoving = false
+	private var showsControls: Bool { metrics.page > 130 }
 
-	func show(_ index: Int, animated: Bool) {
-		let x = min(CGFloat(index) * metrics.step, max(pager.contentSize.width - pager.bounds.width, 0))
-		pager.setContentOffset(CGPoint(x: max(x, 0), y: 0), animated: animated)
+	/// The first photo that can be seen whole: the one the buttons and the corner are on.
+	var front: Int { step > 0 ? min(max(Int(((pager.contentOffset.x - step * 0.1) / step).rounded(.up)), 0), max(pages.count - 1, 0)) : 0 }
+	private var stop: Int {
+		let stops = metrics.stops, x = pager.contentOffset.x
+		return stops.indices.min { abs(stops[$0] - x) < abs(stops[$1] - x) } ?? 0
 	}
 
-	func scrollViewDidScroll(_ scrollView: UIScrollView) { dots.currentPage = index }
-	func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { focusedField?.resignFirstResponder() }
+	/// What the corner resizes, where it is now.
+	private var group: CGRect {
+		let metrics = metrics
+		return CGRect(x: isSmaller ? CGFloat(front) * metrics.step - pager.contentOffset.x : 0, y: 0, width: min(metrics.group, bounds.width), height: metrics.image.height)
+	}
+
+	/// The photos move under the buttons of a full carousel. In a smaller one the buttons
+	/// belong to one photo, so they wait until the photos have stopped.
+	private func placeControls() {
+		let group = group
+		addButton.isHidden = !showsControls
+		// Not on a photo cut off at the left edge, where half of the button would be left.
+		for page in pages { page.removeButton.isHidden = !showsControls || (isSmaller && page.frame.minX < pager.contentOffset.x - 8) }
+		addButton.frame = CGRect(x: group.maxX - 40, y: 8, width: 32, height: 32)
+		grip.frame = CGRect(x: group.maxX - 13, y: group.maxY - 38, width: 6, height: 28)
+		let alpha: CGFloat = isMoving && isSmaller ? 0 : 1
+		guard addButton.alpha != alpha else { return }
+		UIView.animate(withDuration: 0.15, delay: 0, options: .allowUserInteraction) { self.addButton.alpha = alpha; self.grip.alpha = alpha }
+	}
+
+	func show(_ index: Int, animated: Bool) { scroll(to: min(CGFloat(index) * metrics.step, metrics.scroll), animated: animated) }
+
+	private func scroll(to x: CGFloat, animated: Bool) {
+		isMoving = animated && abs(pager.contentOffset.x - x) > 0.5
+		pager.setContentOffset(CGPoint(x: x, y: 0), animated: isMoving)
+		placeControls()
+	}
+
+	func photo(at point: CGPoint) -> Int? { pages.firstIndex { $0.convert($0.bounds, to: self).contains(point) } }
+
+	func scrollViewDidScroll(_ scrollView: UIScrollView) {
+		dots.currentPage = stop
+		placeControls()
+	}
+
+	func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+		isMoving = true
+		focusedField?.resignFirstResponder()
+	}
+
+	func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) { if !decelerate { stopped() } }
+	func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) { stopped() }
+	func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { stopped() }
+
+	private func stopped() {
+		isMoving = false
+		placeControls()
+	}
 
 	func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>) {
-		guard step > 0 else { return }
-		let position = scrollView.contentOffset.x / step
-		let page = velocity.x > 0.3 ? position.rounded(.up) : velocity.x < -0.3 ? position.rounded(.down) : position.rounded()
-		targetContentOffset.pointee.x = min(max(page * step, 0), max(scrollView.contentSize.width - scrollView.bounds.width, 0))
+		let stops = metrics.stops, x = scrollView.contentOffset.x
+		let next = velocity.x > 0.3 ? stops.first { $0 > x } ?? stops.last : velocity.x < -0.3 ? stops.last { $0 < x } ?? stops.first : stops[stop]
+		targetContentOffset.pointee.x = next ?? 0
+	}
+
+	// MARK: Resizing
+
+	private var held: (index: Int, x: CGFloat)?
+
+	/// How much of the width one point of the finger is, so the corner stays under it.
+	func beginResizing() -> CGFloat {
+		let index = front
+		held = (index, CGFloat(index) * metrics.step - pager.contentOffset.x)
+		return 1 / (bounds.width + PhotoMetrics.gap)
+	}
+
+	func endResizing() {
+		guard let held else { return }
+		self.held = nil
+		show(held.index, animated: true)
 	}
 
 	// MARK: Changing the carousel
@@ -307,7 +411,7 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 
 	func add(_ references: [String]) {
 		guard !references.isEmpty else { return }
-		let at = min(index + 1, attachment.items.count)
+		let at = min(front + 1, attachment.items.count)
 		change(show: at) { $0.insert(contentsOf: references.map { .init(reference: $0) }, at: at) }
 	}
 
@@ -324,8 +428,8 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 
 	/// The part of the carousel that resizes it: its bottom right corner.
 	func isGrip(_ point: CGPoint) -> Bool {
-		let side = min(44, bounds.width / 3), bottom = metrics.image.height
-		return CGRect(x: bounds.width - side, y: bottom - 56, width: side + 8, height: 60).contains(point)
+		let group = group, side = min(44, group.width / 3)
+		return CGRect(x: group.maxX - side, y: group.maxY - 56, width: side + 8, height: 60).contains(point)
 	}
 
 	// MARK: Captions

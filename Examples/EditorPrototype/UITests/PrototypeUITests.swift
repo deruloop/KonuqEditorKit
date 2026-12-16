@@ -113,6 +113,41 @@ final class PrototypeUITests: XCTestCase {
 		XCTAssertEqual(photo.frame.width, before.width, accuracy: 2)
 	}
 
+	func test_smallerCarouselShowsTheNextPhotos() {
+		launch("--sample")
+		let photos = app.images.matching(identifier: "note.photo")
+		let photo = photos.firstMatch
+		for _ in 0..<3 where !photo.isHittable || photo.frame.maxY > app.frame.height * 0.72 { text.swipeUp(velocity: 250) }
+		let before = photo.frame
+		func drag(_ photo: XCUIElement, by part: CGFloat) {
+			let corner = photo.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -10, dy: -20))
+			corner.press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: before.width * part, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.2)
+			sleep(1)
+		}
+		drag(photo, by: -0.33)
+		shot("photo-next")
+		XCTAssertEqual(photo.frame.minX, before.minX, accuracy: 1)
+		XCTAssertEqual(photos.element(boundBy: 1).frame.minX, photo.frame.maxX + 8, accuracy: 1)
+		// To the end: the last photo ends with the text and has the corner.
+		photos.element(boundBy: 1).swipeLeft()
+		sleep(1)
+		shot("photo-next-middle")
+		photos.element(boundBy: 2).swipeLeft()
+		sleep(1)
+		let last = photos.element(boundBy: 2)
+		shot("photo-next-end")
+		XCTAssertEqual(last.frame.maxX, before.maxX, accuracy: 1)
+		drag(last, by: -0.2)
+		shot("photo-next-half")
+		XCTAssertEqual(last.frame.maxX, before.maxX, accuracy: 1)
+		XCTAssertEqual(last.frame.width, before.width / 2, accuracy: 10)
+		XCTAssertGreaterThan(app.buttons["note.photo.add"].frame.minX, photos.element(boundBy: 1).frame.maxX)
+		// Holding a photo is about that photo, not the first one.
+		last.press(forDuration: 0.8)
+		XCTAssertTrue(app.buttons["note.menu.Move photo left"].waitForExistence(timeout: 4))
+		XCTAssertFalse(app.buttons["note.menu.Move photo right"].exists)
+	}
+
 	func test_selectionHandlesCrossParagraphs() {
 		launch("--sample")
 		text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 46, dy: 220)).doubleTap()
