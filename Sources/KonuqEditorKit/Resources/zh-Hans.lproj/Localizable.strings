@@ -1,30 +1,6 @@
-"editor.delete" = "删除";
+/* Sheets: places, links and colors */
 "editor.done" = "完成";
-"editor.placeholder" = "开始输入…";
-"editor.bold" = "粗体";
-"editor.italic" = "斜体";
-"editor.undo" = "撤销";
-"editor.redo" = "重做";
-"editor.block.text" = "文本块";
-"editor.block.title" = "标题块";
-"editor.block.header" = "标头块";
-"editor.block.paragraph" = "段落块";
-"editor.media.small" = "小";
-"editor.media.medium" = "中";
-"editor.media.large" = "大";
-"editor.media.caption.placeholder" = "添加说明…";
-"editor.media.add_photos" = "添加照片…";
-"editor.media.remove_photo" = "移除照片";
-"editor.select_all" = "全选";
-"editor.copy" = "拷贝";
-"editor.copy_markdown" = "拷贝为 Markdown";
-"editor.cut" = "剪切";
-"editor.send" = "发送";
-"editor.link" = "链接";
-"editor.link.prompt.title" = "添加链接";
-"editor.link.prompt.apply" = "添加";
 "editor.cancel" = "取消";
-"editor.link.placeholder.text" = "文本";
 "editor.location.title" = "添加位置";
 "editor.location.search" = "搜索地点";
 "editor.location.add" = "添加";
@@ -47,10 +23,83 @@
 "editor.dayphotos.next" = "后一天";
 "editor.dayphotos.choose_date" = "选择日期";
 
-/* Names of undo steps, shown after "Undo" in the Mac's Edit menu */
-"editor.undo.typing" = "键入";
-"editor.undo.paste" = "粘贴";
-"editor.undo.delete" = "删除";
-"editor.undo.change" = "更改";
-"editor.undo.insert" = "插入";
-"editor.undo.move" = "移动";
+/* Blocks, as the menus name them */
+"Text" = "文本";
+"Title" = "标题";
+"Heading" = "一级标题";
+"Subheading" = "二级标题";
+"Bulleted list" = "项目符号列表";
+"Numbered list" = "编号列表";
+"Checkbox" = "复选框";
+"Quote" = "引用";
+"Code" = "代码";
+"Photos" = "照片";
+"Table" = "表格";
+"Place" = "地点";
+"Link" = "链接";
+"Link to note" = "链接到笔记";
+"Divider" = "分隔线";
+
+/* The menu of a block */
+"Turn into" = "转换为";
+"Duplicate" = "复制一份";
+"Copy" = "拷贝";
+"Copy as Markdown" = "拷贝为 Markdown";
+"Move up" = "上移";
+"Move down" = "下移";
+"Send to another note" = "发送到其他笔记";
+"Delete" = "删除";
+"Block" = "块";
+"Add block" = "添加块";
+"Add block below" = "在下方添加块";
+
+/* What an empty line says */
+"Write, or press / for blocks" = "开始书写，或输入 / 选择块";
+"Type to filter" = "输入以筛选";
+"List" = "列表";
+"To do" = "待办";
+
+/* Styles and the bar over the keyboard */
+"Style" = "样式";
+"Bold" = "粗体";
+"Italic" = "斜体";
+"Strikethrough" = "删除线";
+"Move left" = "减少缩进";
+"Move right" = "增加缩进";
+"Tag" = "标签";
+"Line break" = "换行";
+"Hide keyboard" = "隐藏键盘";
+
+/* Links */
+"Add link" = "添加链接";
+"Edit link" = "编辑链接";
+"Remove link" = "移除链接";
+"Add" = "添加";
+"Save" = "保存";
+
+/* Photos */
+"Add photos" = "添加照片";
+"Remove photo" = "移除照片";
+"Remove this photo" = "移除这张照片";
+"Move photo left" = "左移照片";
+"Move photo right" = "右移照片";
+"Add a caption" = "添加说明";
+
+/* Tables */
+"Row" = "行";
+"Column" = "列";
+"Add row" = "添加行";
+"Add column" = "添加列";
+"Insert above" = "在上方插入";
+"Insert below" = "在下方插入";
+"Insert left" = "在左侧插入";
+"Insert right" = "在右侧插入";
+"Delete row" = "删除行";
+"Delete column" = "删除列";
+"Move line left" = "左移";
+"Move line right" = "右移";
+"Clear contents" = "清除内容";
+
+/* Code */
+"Plain text" = "纯文本";
+"Changes the language" = "更改语言";

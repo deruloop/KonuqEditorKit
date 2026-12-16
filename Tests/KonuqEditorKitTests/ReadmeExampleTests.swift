@@ -5,56 +5,43 @@ import KonuqEditorKit
 /// The usage example from the README, kept here so it keeps compiling against the
 /// public API. If this file stops building, the README needs the same change.
 private struct NoteScreen: View {
-	@StateObject private var editor = BlocksEditorShellModel()
+	@StateObject private var editor = NoteEditorModel()
+	@Binding var note: String
 
 	var body: some View {
-		BlocksEditorSwiftUIShellView(
-			model: editor,
-			onOpenURL: { url in UIApplication.shared.open(url) }
-		)
-		.onAppear {
-			editor.setBlocks([
-				EditorBlockSnapshot(id: UUID().uuidString, kind: .text(text: "Iceland, day two", style: .title), parentId: nil, position: 0),
-				EditorBlockSnapshot(id: UUID().uuidString, kind: .text(text: "Up early for the **waterfall**.", style: .text), parentId: nil, position: 1),
-				EditorBlockSnapshot(id: UUID().uuidString, kind: .text(text: "[ ] Book the glacier walk", style: .checkbox), parentId: nil, position: 2)
-			])
-		}
-		.onChange(of: editor.blocks) { _, blocks in
-			print(blocks.count)
-		}
+		NoteEditor(editor)
+			.onAppear {
+				editor.onOpenURL = { UIApplication.shared.open($0) }
+				editor.load(note)
+			}
+			.onChange(of: editor.revision) { note = editor.markdown }
 	}
 }
 
 final class ReadmeExampleTests: XCTestCase {
 	@MainActor
 	func testExampleBuildsAView() {
-		_ = NoteScreen().body
+		_ = NoteScreen(note: .constant("# Iceland, day two\nUp early for the **waterfall**.\n- [ ] Book the glacier walk"))
 	}
 
-	/// The "Photos from this day" options shown in the README.
 	@MainActor
-	func testPhotosByDayOptions() {
-		let editor = BlocksEditorShellModel()
+	func testOptionsFromTheReadme() {
+		let editor = NoteEditorModel(markdown: "Hello")
 		editor.noteDate = Date()
+		editor.knownTags = ["idea", "travel", "recipes"]
+		editor.onLinkToNote = { [weak editor] in editor?.insert("[Packing list](myapp://note/42)") }
+		editor.onSendBlocks = { markdown in print(markdown) }
 		let previous = KonuqEditor.suggestsPhotosByDay
 		KonuqEditor.suggestsPhotosByDay = false
 		KonuqEditor.suggestsPhotosByDay = previous
-		XCTAssertNotNil(editor.noteDate)
-	}
-
-	@MainActor
-	func testTagSuggestionOptions() {
-		let editor = BlocksEditorShellModel()
-		editor.knownTags = ["idea", "travel", "recipes"]
-		let count = editor.knownTags.count
-		XCTAssertEqual(count, 3)
+		XCTAssertEqual(editor.markdown, "Hello")
 	}
 
 	/// Snapshots written before captions existed have no `caption` key and still decode.
-	func testImageSnapshotWithoutCaptionDecodes() throws {
-		let json = #"[{"id":"a","kind":{"image":{"reference":"media:a.jpg","displayStyle":"medium"}},"position":0}]"#
+	func testOldBlocksBecomeMarkdown() throws {
+		let json = #"[{"id":"b","kind":{"image":{"reference":"media:a.jpg","displayStyle":"medium"}},"position":1},{"id":"a","kind":{"text":{"text":"Kyoto","style":"title"}},"position":0}]"#
 		let blocks = try JSONDecoder().decode([EditorBlockSnapshot].self, from: Data(json.utf8))
-		XCTAssertEqual(blocks.first?.kind, .image(reference: "media:a.jpg", displayStyle: .medium, caption: ""))
+		XCTAssertEqual(blocks.markdown, "# Kyoto\n![](media:a.jpg)")
 	}
 
 	func testAppearanceSettersFromTheReadme() {

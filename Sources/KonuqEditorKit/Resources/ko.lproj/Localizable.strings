@@ -1,30 +1,6 @@
-"editor.delete" = "삭제";
+/* Sheets: places, links and colors */
 "editor.done" = "완료";
-"editor.placeholder" = "입력을 시작하세요…";
-"editor.bold" = "굵게";
-"editor.italic" = "기울임꼴";
-"editor.undo" = "실행 취소";
-"editor.redo" = "다시 실행";
-"editor.block.text" = "텍스트 블록";
-"editor.block.title" = "제목 블록";
-"editor.block.header" = "헤더 블록";
-"editor.block.paragraph" = "단락 블록";
-"editor.media.small" = "작게";
-"editor.media.medium" = "보통";
-"editor.media.large" = "크게";
-"editor.media.caption.placeholder" = "캡션 추가…";
-"editor.media.add_photos" = "사진 추가…";
-"editor.media.remove_photo" = "사진 삭제";
-"editor.select_all" = "전체 선택";
-"editor.copy" = "복사";
-"editor.copy_markdown" = "Markdown으로 복사";
-"editor.cut" = "오려두기";
-"editor.send" = "보내기";
-"editor.link" = "링크";
-"editor.link.prompt.title" = "링크 추가";
-"editor.link.prompt.apply" = "추가";
 "editor.cancel" = "취소";
-"editor.link.placeholder.text" = "텍스트";
 "editor.location.title" = "위치 추가";
 "editor.location.search" = "장소 검색";
 "editor.location.add" = "추가";
@@ -47,10 +23,83 @@
 "editor.dayphotos.next" = "다음 날";
 "editor.dayphotos.choose_date" = "날짜 선택";
 
-/* Names of undo steps, shown after "Undo" in the Mac's Edit menu */
-"editor.undo.typing" = "입력";
-"editor.undo.paste" = "붙여넣기";
-"editor.undo.delete" = "삭제";
-"editor.undo.change" = "변경";
-"editor.undo.insert" = "삽입";
-"editor.undo.move" = "이동";
+/* Blocks, as the menus name them */
+"Text" = "텍스트";
+"Title" = "제목";
+"Heading" = "머리말";
+"Subheading" = "소제목";
+"Bulleted list" = "글머리 기호 목록";
+"Numbered list" = "번호 매기기 목록";
+"Checkbox" = "체크박스";
+"Quote" = "인용";
+"Code" = "코드";
+"Photos" = "사진";
+"Table" = "표";
+"Place" = "장소";
+"Link" = "링크";
+"Link to note" = "노트 링크";
+"Divider" = "구분선";
+
+/* The menu of a block */
+"Turn into" = "전환";
+"Duplicate" = "복제";
+"Copy" = "복사";
+"Copy as Markdown" = "Markdown으로 복사";
+"Move up" = "위로 이동";
+"Move down" = "아래로 이동";
+"Send to another note" = "다른 노트로 보내기";
+"Delete" = "삭제";
+"Block" = "블록";
+"Add block" = "블록 추가";
+"Add block below" = "아래에 블록 추가";
+
+/* What an empty line says */
+"Write, or press / for blocks" = "입력하거나 /를 눌러 블록 추가";
+"Type to filter" = "입력하여 필터링";
+"List" = "목록";
+"To do" = "할 일";
+
+/* Styles and the bar over the keyboard */
+"Style" = "스타일";
+"Bold" = "굵게";
+"Italic" = "기울임꼴";
+"Strikethrough" = "취소선";
+"Move left" = "내어쓰기";
+"Move right" = "들여쓰기";
+"Tag" = "태그";
+"Line break" = "줄바꿈";
+"Hide keyboard" = "키보드 가리기";
+
+/* Links */
+"Add link" = "링크 추가";
+"Edit link" = "링크 편집";
+"Remove link" = "링크 제거";
+"Add" = "추가";
+"Save" = "저장";
+
+/* Photos */
+"Add photos" = "사진 추가";
+"Remove photo" = "사진 제거";
+"Remove this photo" = "이 사진 제거";
+"Move photo left" = "사진을 왼쪽으로 이동";
+"Move photo right" = "사진을 오른쪽으로 이동";
+"Add a caption" = "캡션 추가";
+
+/* Tables */
+"Row" = "행";
+"Column" = "열";
+"Add row" = "행 추가";
+"Add column" = "열 추가";
+"Insert above" = "위에 삽입";
+"Insert below" = "아래에 삽입";
+"Insert left" = "왼쪽에 삽입";
+"Insert right" = "오른쪽에 삽입";
+"Delete row" = "행 삭제";
+"Delete column" = "열 삭제";
+"Move line left" = "왼쪽으로 이동";
+"Move line right" = "오른쪽으로 이동";
+"Clear contents" = "내용 지우기";
+
+/* Code */
+"Plain text" = "일반 텍스트";
+"Changes the language" = "언어를 변경합니다";

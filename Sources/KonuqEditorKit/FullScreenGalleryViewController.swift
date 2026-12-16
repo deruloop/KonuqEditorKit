@@ -33,6 +33,31 @@ final class FullScreenGalleryViewController: UIViewController, UIScrollViewDeleg
 
 	required init?(coder: NSCoder) { fatalError() }
 
+	override var canBecomeFirstResponder: Bool { true }
+	override var keyCommands: [UIKeyCommand]? {
+		[
+			UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(closeFromKeyboard)),
+			UIKeyCommand(input: UIKeyCommand.inputLeftArrow, modifierFlags: [], action: #selector(previousPhoto)),
+			UIKeyCommand(input: UIKeyCommand.inputRightArrow, modifierFlags: [], action: #selector(nextPhoto))
+		]
+	}
+
+	@objc private func closeFromKeyboard() { dismiss(animated: true) }
+	@objc private func previousPhoto() { turn(by: -1) }
+	@objc private func nextPhoto() { turn(by: 1) }
+
+	private func turn(by step: Int) {
+		let width = pager.bounds.width
+		guard width > 0 else { return }
+		let page = min(max(Int((pager.contentOffset.x / width).rounded()) + step, 0), pages.count - 1)
+		pager.setContentOffset(CGPoint(x: CGFloat(page) * width, y: 0), animated: true)
+	}
+
+	override func viewDidAppear(_ animated: Bool) {
+		super.viewDidAppear(animated)
+		becomeFirstResponder()
+	}
+
 	override func viewWillAppear(_ animated: Bool) {
 		super.viewWillAppear(animated)
 		view.window?.endEditing(true)

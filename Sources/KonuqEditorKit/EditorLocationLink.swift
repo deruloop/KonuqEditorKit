@@ -111,20 +111,6 @@ public enum EditorLocationLink {
 		markdown(name: place.name, latitude: place.latitude, longitude: place.longitude, area: place.area, tintHex: place.tintHex)
 	}
 
-	/// A single inline-location-link text row, ready to hand to `insertBlocks`.
-	public static func snapshot(name: String, latitude: Double? = nil, longitude: Double? = nil, area: String? = nil, tintHex: String? = nil, position: Int = 0) -> EditorBlockSnapshot {
-		EditorBlockSnapshot(
-			id: UUID().uuidString,
-			kind: .text(text: markdown(name: name, latitude: latitude, longitude: longitude, area: area, tintHex: tintHex), style: .text),
-			parentId: nil,
-			position: position
-		)
-	}
-
-	public static func snapshot(for place: Place, position: Int = 0) -> EditorBlockSnapshot {
-		snapshot(name: place.name, latitude: place.latitude, longitude: place.longitude, area: place.area, tintHex: place.tintHex, position: position)
-	}
-
 	/// Strip characters that would break the inline `[label](url)` markdown.
 	public static func sanitizedName(_ raw: String) -> String {
 		raw.replacingOccurrences(of: "[", with: "")

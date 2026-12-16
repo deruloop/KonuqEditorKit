@@ -1,0 +1,548 @@
+import XCTest
+
+/// Real touches and the real keyboard: what unit tests cannot say about an editor.
+final class PrototypeUITests: XCTestCase {
+	private let app = XCUIApplication()
+	private var text: XCUIElement { app.textViews["note.text"] }
+
+	override func setUp() {
+		continueAfterFailure = false
+	}
+
+	private func launch(_ argument: String) {
+		app.launchArguments = [argument, "--fake-picker", "-AppleLanguages", "(en)"]
+		app.launch()
+		XCTAssertTrue(text.waitForExistence(timeout: 10))
+	}
+
+	/// Taps a button of the bar once the keyboard has stopped carrying it up.
+	private func bar(_ name: String) {
+		let button = app.buttons["note.bar.\(name)"]
+		XCTAssertTrue(button.waitForExistence(timeout: 5), name)
+		var last = CGRect.null
+		for _ in 0..<20 where last != button.frame { last = button.frame; usleep(250_000) }
+		let close = app.buttons[name == "break" || name == "close" ? "note.bar.close" : "note.bar.break"].frame
+		for _ in 0..<4 where button.frame.isEmpty || button.frame.midX > close.minX || button.frame.midX < 10 {
+			let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: close.minX - 30, dy: close.midY))
+			from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: -200, dy: 0)))
+			usleep(700_000)
+		}
+		button.tap()
+	}
+
+	private func saved() -> String {
+		app.buttons["Markdown"].firstMatch.tap()
+		let label = app.staticTexts["markdown.text"]
+		XCTAssertTrue(app.navigationBars["Saved as"].waitForExistence(timeout: 5))
+		let value = label.exists ? label.label : ""
+		app.buttons["Done"].firstMatch.tap()
+		return value
+	}
+
+	private func shot(_ name: String) {
+		let attachment = XCTAttachment(screenshot: app.screenshot())
+		attachment.name = name
+		attachment.lifetime = .keepAlways
+		add(attachment)
+	}
+
+	func test_typingANoteWithTheKeyboard() {
+		launch("--empty")
+		text.tap()
+		text.typeText("# Trip\nFirst **day** here\n- milk\nbread\n\n[] call\n")
+		XCTAssertEqual(saved(), "# Trip\nFirst **day** here\n- milk\n- bread\n- [ ] call\n- [ ] ")
+	}
+
+	func test_undoTakesBackTypingAndStructureInOrder() {
+		launch("--empty")
+		text.tap()
+		text.typeText("one")
+		bar("style")
+		select("Heading")
+		text.typeText(" two")
+		XCTAssertEqual(saved(), "## one two")
+		app.buttons["Undo"].firstMatch.tap()
+		XCTAssertEqual(saved(), "## one")
+		app.buttons["Undo"].firstMatch.tap()
+		XCTAssertEqual(saved(), "one")
+		app.buttons["Undo"].firstMatch.tap()
+		XCTAssertEqual(saved(), "")
+		for _ in 0..<3 { app.buttons["Redo"].firstMatch.tap() }
+		XCTAssertEqual(saved(), "## one two")
+	}
+
+	func test_tableCellKeepsTheKeyboardWhileItGrows() {
+		launch("--table")
+		let cell = app.textViews["note.table.cell.1.0"]
+		XCTAssertTrue(cell.waitForExistence(timeout: 5))
+		let height = cell.frame.height
+		cell.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
+		cell.typeText(" is a long name that needs several lines in here")
+		XCTAssertGreaterThan(cell.frame.height, height * 1.8)
+		XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+		sleep(1)
+		shot("table-grown")
+		app.typeText("\t5")
+		app.typeText("\tTokyo\t6")
+		XCTAssertEqual(saved(), "Before\n| City | Nights |\n| --- | --- |\n| Kyoto is a long name that needs several lines in here | 45 |\n| Tokyo | 6 |\nAfter")
+	}
+
+	func test_newTableTakesTheKeyboard() {
+		launch("--empty")
+		text.tap()
+		text.typeText("Plan\n")
+		bar("add")
+		select("Table")
+		app.typeText("A\tB\tC\t1")
+		XCTAssertTrue(saved().hasPrefix("Plan\n| A | B | C |\n| --- | --- | --- |\n| 1 |  |  |"))
+	}
+
+	func test_draggingTheCornerResizesTheWholeCarousel() {
+		launch("--sample")
+		let photo = app.images["note.photo"].firstMatch
+		for _ in 0..<3 where !photo.isHittable || photo.frame.maxY > app.frame.height * 0.72 { text.swipeUp(velocity: 250) }
+		let before = photo.frame
+		let corner = photo.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -10, dy: -20))
+		corner.press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: -before.width * 0.5, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.2)
+		shot("photo-resized")
+		XCTAssertEqual(photo.frame.width, before.width * 0.5, accuracy: 14)
+		let markdown = saved()
+		XCTAssertEqual(markdown.components(separatedBy: "%\")").count, 2, "one size for the three")
+		XCTAssertTrue(markdown.contains("%\") ![The river]("))
+		app.buttons["Undo"].firstMatch.tap()
+		XCTAssertEqual(photo.frame.width, before.width, accuracy: 2)
+	}
+
+	func test_selectionHandlesCrossParagraphs() {
+		launch("--sample")
+		text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 46, dy: 220)).doubleTap()
+		sleep(1)
+		// The lower handle sits just under the end of “Kyoto”, the second heading.
+		let handle = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 100, dy: 338))
+		handle.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 156, dy: 503)), withVelocity: .slow, thenHoldForDuration: 0.3)
+		sleep(1)
+		shot("selection-paragraphs")
+		text.typeText("X")
+		let markdown = saved()
+		XCTAssertFalse(markdown.contains("Start early"))
+		XCTAssertFalse(markdown.contains("Book the ryokan"))
+		XCTAssertTrue(markdown.contains("## X"))
+		app.buttons["Undo"].firstMatch.tap()
+		XCTAssertTrue(saved().contains("## Kyoto\nStart early at"))
+	}
+
+	func test_selectAllCoversObjectsToo() {
+		launch("--sample")
+		text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 150, dy: 130)).tap()
+		XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+		text.typeText("z")
+		// Once for the block, again for the note.
+		text.typeKey("a", modifierFlags: .command)
+		text.typeKey("a", modifierFlags: .command)
+		sleep(1)
+		shot("selection-all")
+		text.typeText("gone")
+		XCTAssertEqual(saved(), "# gone")
+		app.buttons["Undo"].firstMatch.tap()
+		XCTAssertTrue(saved().contains("| Rail pass |  | 310 |"))
+	}
+
+	func test_shortcutsOnAHardwareKeyboard() {
+		launch("--empty")
+		text.tap()
+		text.typeText("Day one")
+		text.typeKey("h", modifierFlags: [.command, .shift])
+		XCTAssertEqual(saved(), "## Day one")
+	}
+
+	func test_tappingACheckboxAndAPlace() {
+		launch("--sample")
+		let origin = app.coordinate(withNormalizedOffset: .zero)
+		// “Buy the rail pass”, then the chip of Fushimi Inari.
+		origin.withOffset(CGVector(dx: 35, dy: 500)).tap()
+		XCTAssertTrue(saved().contains("- [x] Buy the rail pass"))
+		origin.withOffset(CGVector(dx: 231, dy: 359)).tap()
+		XCTAssertTrue(app.alerts["Opened"].waitForExistence(timeout: 4))
+	}
+
+	func test_scrollingALongNote() {
+		launch("--long")
+		let start = Date()
+		for _ in 0..<6 { text.swipeUp(velocity: .fast) }
+		XCTAssertLessThan(Date().timeIntervalSince(start), 25)
+		shot("selection-long")
+	}
+
+	func test_tappedLineStaysAboveTheBar() {
+		launch("--sample")
+		app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 179, dy: 530)).tap()
+		XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+		sleep(1)
+		shot("selection-caret")
+		text.typeText("Q")
+		XCTAssertTrue(saved().contains("Q"))
+	}
+
+	func test_copyAndPasteKeepTheWholeNote() {
+		launch("--empty")
+		text.tap()
+		text.typeText("# Trip\nGo **now** there\n- milk\nbread\n")
+		// Once for the block, again for the note.
+		text.typeKey("a", modifierFlags: .command)
+		text.typeKey("a", modifierFlags: .command)
+		text.typeKey("c", modifierFlags: .command)
+		text.typeText(XCUIKeyboardKey.delete.rawValue)
+		XCTAssertEqual(saved(), "")
+		text.typeKey("v", modifierFlags: .command)
+		sleep(1)
+		XCTAssertEqual(saved(), "# Trip\nGo **now** there\n- milk\n- bread\n- ")
+	}
+
+	// MARK: The bar over the keyboard
+
+	func test_tagSuggestionsTakeTheBarsPlace() {
+		launch("--empty")
+		text.tap()
+		text.typeText("On the way ")
+		bar("tag")
+		text.typeText("ky")
+		let chip = app.buttons["#kyoto"]
+		XCTAssertTrue(chip.waitForExistence(timeout: 4))
+		shot("block-tags")
+		chip.tap()
+		XCTAssertTrue(app.buttons["note.bar.add"].waitForExistence(timeout: 4))
+		text.typeText("today")
+		XCTAssertEqual(saved(), "On the way #kyoto today")
+	}
+
+	func test_linkFromTheBarAndToANote() {
+		launch("--empty")
+		text.tap()
+		text.typeText("See ")
+		shot("block-bar")
+		bar("link")
+		app.textFields["Text"].typeText("the site")
+		app.textFields["note.link.address"].tap()
+		app.textFields["note.link.address"].typeText("konuq.app")
+		// The prompt moves up for the keyboard.
+		sleep(1)
+		shot("block-link")
+		app.alerts.buttons["Add"].tap()
+		text.typeText(" and /link to")
+		select("Link to note")
+		app.buttons["Packing list"].tap()
+		XCTAssertEqual(saved(), "See [the site](https://konuq.app) and [Packing list](konuq://note/42)")
+	}
+
+	func test_placeFromTheBar() {
+		launch("--empty")
+		text.tap()
+		bar("place")
+		XCTAssertTrue(saved().hasPrefix("[📍 Fushimi Inari](https://maps.apple.com/"))
+	}
+
+	func test_lineBreakInATableCell() {
+		launch("--table")
+		app.textViews["note.table.cell.1.0"].tap()
+		app.textViews["note.table.cell.1.0"].typeText("!")
+		bar("break")
+		app.textViews["note.table.cell.1.0"].typeText("more")
+		shot("table-linebreak")
+		XCTAssertTrue(saved().contains("!<br>more"), saved())
+	}
+
+	func test_barInATableCellOnlyClosesTheKeyboard() {
+		launch("--table")
+		app.textViews["note.table.cell.1.0"].tap()
+		XCTAssertTrue(app.buttons["note.bar.close"].waitForExistence(timeout: 5))
+		XCTAssertFalse(app.buttons["note.bar.add"].isHittable)
+		shot("table-bar")
+		app.buttons["note.bar.close"].tap()
+		sleep(1)
+		shot("table-closed")
+		XCTAssertFalse(app.buttons["note.bar.close"].exists)
+	}
+
+	/// The editor's own sheets, which the other tests replace.
+	func test_photosFromThisDayAndPlaceSheets() {
+		app.resetAuthorizationStatus(for: .photos)
+		app.launchArguments = ["--empty", "-AppleLanguages", "(en)"]
+		app.launch()
+		XCTAssertTrue(text.waitForExistence(timeout: 10))
+		text.tap()
+		text.typeText("Hill walk, 8 August 2012\n")
+		bar("photos")
+		let ask = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+		if ask.waitForExistence(timeout: 5) { ask.buttons.element(boundBy: ask.buttons.count - 2).tap() }
+		sleep(2)
+		shot("photo-ask")
+		let cancel = app.buttons["Cancel"].firstMatch
+		XCTAssertTrue(cancel.waitForExistence(timeout: 8))
+		sleep(2)
+		shot("photo-day")
+		cancel.tap()
+		sleep(1)
+		bar("place")
+		XCTAssertTrue(app.buttons["Cancel"].firstMatch.waitForExistence(timeout: 5))
+		sleep(1)
+		shot("block-place")
+		app.buttons["Cancel"].firstMatch.tap()
+		sleep(1)
+		text.typeText("after")
+		XCTAssertEqual(saved(), "Hill walk, 8 August 2012\nafter")
+	}
+
+	func test_menusInAnotherLanguage() {
+		app.launchArguments = ["--empty", "-AppleLanguages", "(it)"]
+		app.launch()
+		XCTAssertTrue(text.waitForExistence(timeout: 10))
+		text.tap()
+		shot("block-italian")
+		text.typeText("/elenco punt\n")
+		text.typeText("latte")
+		text.typeText("\n/")
+		sleep(1)
+		shot("slash-italian")
+		select("Quote")
+		XCTAssertEqual(saved(), "- latte\n> ")
+	}
+
+	// MARK: Blocks
+
+	private func select(_ command: String) {
+		let row = app.buttons["note.menu.\(command)"]
+		XCTAssertTrue(row.waitForExistence(timeout: 4), command)
+		for _ in 0..<4 where !row.isHittable { app.otherElements["note.menu"].firstMatch.swipeUp(velocity: 300) }
+		row.tap()
+	}
+
+	func test_slashMenuFromTheKeyboardAndByTouch() {
+		launch("--empty")
+		text.tap()
+		text.typeText("/title\n")
+		text.typeText("Trip\n/")
+		sleep(1)
+		shot("slash-menu")
+		select("Checkbox")
+		text.typeText("pack\n\n/quo")
+		select("Quote")
+		text.typeText("slow")
+		XCTAssertEqual(saved(), "# Trip\n- [ ] pack\n> slow")
+	}
+
+	func test_lineBreakStaysInTheBlock() {
+		launch("--empty")
+		text.tap()
+		text.typeText("- one")
+		// The test tool cannot send ⇧Return, so this is the bar's button.
+		bar("break")
+		text.typeText("still one\ntwo")
+		shot("block-linebreak")
+		XCTAssertEqual(saved(), "- one\\\nstill one\n- two")
+	}
+
+	func test_gripMovesABlockAndOpensItsMenu() {
+		launch("--empty")
+		text.tap()
+		text.typeText("one\ntwo\nthree")
+		let grip = app.buttons["note.grip"]
+		XCTAssertTrue(grip.waitForExistence(timeout: 4))
+		let start = grip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+		start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 4, dy: -80)), withVelocity: .slow, thenHoldForDuration: 0.3)
+		XCTAssertEqual(saved(), "three\none\ntwo")
+		grip.tap()
+		select("Duplicate")
+		XCTAssertEqual(saved(), "three\nthree\none\ntwo")
+		grip.tap()
+		select("Delete")
+		app.buttons["Undo"].firstMatch.tap()
+		app.buttons["Undo"].firstMatch.tap()
+		XCTAssertEqual(saved(), "three\none\ntwo")
+		app.buttons["Undo"].firstMatch.tap()
+		XCTAssertEqual(saved(), "one\ntwo\nthree")
+	}
+
+	func test_blocksFromAHardwareKeyboard() {
+		launch("--empty")
+		text.tap()
+		text.typeText("one\ntwo\nthree")
+		// The test tool cannot send Escape: the grip selects the block, and moves it nowhere, as it is the last.
+		app.buttons["note.grip"].tap()
+		select("Move down")
+		text.typeKey(.upArrow, modifierFlags: .shift)
+		sleep(1)
+		shot("block-selection")
+		text.typeKey(.upArrow, modifierFlags: [.command, .shift])
+		XCTAssertEqual(saved(), "two\nthree\none")
+		text.typeKey("d", modifierFlags: .command)
+		XCTAssertEqual(saved(), "two\nthree\ntwo\nthree\none")
+		text.typeText(XCUIKeyboardKey.delete.rawValue)
+		XCTAssertEqual(saved(), "two\nthree\none")
+	}
+
+	// MARK: Carousels
+
+	func test_carouselAddsCaptionsAndRemovesPhotos() {
+		launch("--empty")
+		text.tap()
+		text.typeText("Day\n/pho\n")
+		let photos = app.images.matching(identifier: "note.photo")
+		XCTAssertTrue(photos.firstMatch.waitForExistence(timeout: 4))
+		app.buttons["note.photo.add"].tap()
+		sleep(1)
+		shot("photo-carousel")
+		XCTAssertEqual(saved().components(separatedBy: "![").count - 1, 4)
+		photos.element(boundBy: 1).swipeRight()
+		sleep(1)
+		let caption = app.textViews.matching(identifier: "note.photo.caption").firstMatch
+		caption.tap()
+		caption.typeText("Dawn")
+		sleep(1)
+		shot("photo-caption")
+		XCTAssertTrue(saved().contains("![Dawn]("))
+		app.buttons["Undo"].firstMatch.tap()
+		XCTAssertFalse(saved().contains("Dawn"))
+		app.buttons.matching(identifier: "note.photo.remove").firstMatch.tap()
+		XCTAssertEqual(saved().components(separatedBy: "![").count - 1, 3)
+	}
+
+	func test_holdingAPhotoMovesItOrOpensItsMenu() {
+		launch("--empty")
+		text.tap()
+		text.typeText("/pho\n")
+		let photo = app.images["note.photo"].firstMatch
+		XCTAssertTrue(photo.waitForExistence(timeout: 4))
+		photo.press(forDuration: 0.8)
+		XCTAssertTrue(app.buttons["note.menu.Move photo right"].waitForExistence(timeout: 4))
+		sleep(1)
+		shot("photo-menu")
+		let before = saved()
+		select("Move photo right")
+		XCTAssertNotEqual(saved(), before)
+		photo.tap()
+		sleep(1)
+		shot("photo-fullscreen")
+	}
+
+	func test_draggingAHeldPhotoMovesIt() {
+		launch("--empty")
+		text.tap()
+		text.typeText("one\ntwo\n/pho\n")
+		let photo = app.images["note.photo"].firstMatch
+		XCTAssertTrue(photo.waitForExistence(timeout: 4))
+		let middle = photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+		middle.press(forDuration: 0.6, thenDragTo: app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 200, dy: 130)), withVelocity: .slow, thenHoldForDuration: 0.4)
+		let markdown = saved()
+		XCTAssertTrue(markdown.hasPrefix("![]("), markdown)
+		XCTAssertTrue(markdown.contains("\none\ntwo"), markdown)
+	}
+
+	// MARK: Rows and columns
+
+	private func cell(_ row: Int, _ column: Int) -> XCUIElement { app.textViews["note.table.cell.\(row).\(column)"] }
+	private var rowHandle: XCUIElement { app.buttons["note.table.rowHandle"] }
+	private var columnHandle: XCUIElement { app.buttons["note.table.columnHandle"] }
+	private func rows(_ markdown: String) -> [String] { markdown.split(separator: "\n").filter { $0.hasPrefix("|") && !$0.contains("---") }.map(String.init) }
+
+	func test_tableHandlesRemoveAndUndo() {
+		launch("--grid")
+		XCTAssertFalse(rowHandle.exists && rowHandle.isHittable)
+		cell(2, 1).tap()
+		XCTAssertTrue(rowHandle.waitForExistence(timeout: 4))
+		sleep(1)
+		shot("table-handles")
+		rowHandle.tap()
+		XCTAssertTrue(app.buttons["note.menu.Delete row"].waitForExistence(timeout: 3))
+		sleep(1)
+		shot("table-rowmenu")
+		app.buttons["note.menu.Delete row"].tap()
+		XCTAssertTrue(app.keyboards.firstMatch.exists)
+		XCTAssertEqual(rows(saved()), ["| A | B | C | D |", "| a1 | b1 | c1 | d1 |", "| a3 | b3 | c3 | d3 |"])
+		cell(1, 1).tap()
+		sleep(1)
+		columnHandle.tap()
+		sleep(1)
+		shot("table-columnmenu")
+		app.buttons["note.menu.Delete column"].tap()
+		XCTAssertEqual(rows(saved()), ["| A | C | D |", "| a1 | c1 | d1 |", "| a3 | c3 | d3 |"])
+		app.buttons["Undo"].firstMatch.tap()
+		app.buttons["Undo"].firstMatch.tap()
+		XCTAssertEqual(rows(saved()).count, 4)
+		XCTAssertEqual(rows(saved())[0], "| A | B | C | D |")
+	}
+
+	func test_draggingTableHandlesReorders() {
+		launch("--grid")
+		cell(1, 0).tap()
+		sleep(1)
+		let below = cell(3, 0).coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.9))
+		rowHandle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: below, withVelocity: .slow, thenHoldForDuration: 0.3)
+		sleep(1)
+		XCTAssertEqual(rows(saved()), ["| A | B | C | D |", "| a2 | b2 | c2 | d2 |", "| a3 | b3 | c3 | d3 |", "| a1 | b1 | c1 | d1 |"])
+		cell(1, 0).tap()
+		sleep(1)
+		// Held at the edge, the table scrolls on to its last column.
+		let edge = columnHandle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+		edge.press(forDuration: 0.1, thenDragTo: edge.withOffset(CGVector(dx: 250, dy: 0)), withVelocity: .slow, thenHoldForDuration: 1.5)
+		sleep(1)
+		shot("table-dragged")
+		XCTAssertEqual(rows(saved())[0], "| B | C | D | A |")
+	}
+
+	func test_tableMenuClosesAndTheTableKeepsWorking() {
+		launch("--grid")
+		cell(1, 1).tap()
+		sleep(1)
+		columnHandle.tap()
+		XCTAssertTrue(app.buttons["note.menu.Insert right"].waitForExistence(timeout: 3))
+		// Beside the menu, which covers the rest of the table.
+		cell(3, 0).tap()
+		XCTAssertFalse(app.buttons["note.menu.Insert right"].exists)
+		cell(3, 0).typeText("x")
+		sleep(1)
+		columnHandle.tap()
+		app.buttons["note.menu.Insert right"].tap()
+		app.typeText("new")
+		let saved = rows(saved())
+		XCTAssertTrue(saved[3].contains("x"), "\(saved)")
+		XCTAssertTrue(saved.contains { $0.contains("| new | b") }, "\(saved)")
+		XCTAssertEqual(saved[0], "| A |  | B | C | D |")
+	}
+
+	// MARK: Line breaks and code
+
+	func test_codeLanguageAndCaretAfterABreak() {
+		launch("--code")
+		let labels = app.buttons.matching(identifier: "note.code.language")
+		XCTAssertEqual(labels.count, 2)
+		XCTAssertEqual(labels.element(boundBy: 0).label, "Python")
+		shot("block-code")
+		labels.element(boundBy: 1).tap()
+		XCTAssertTrue(app.buttons["note.menu.Bash"].waitForExistence(timeout: 3))
+		sleep(1)
+		shot("block-languages")
+		app.buttons["note.menu.C++"].tap()
+		XCTAssertEqual(labels.element(boundBy: 1).label, "C++")
+		app.buttons["Undo"].firstMatch.tap()
+		XCTAssertEqual(labels.element(boundBy: 1).label, "Plain text")
+		// The last line of the last block: the case where the caret stayed to the right.
+		text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 200, dy: labels.element(boundBy: 1).frame.maxY - text.frame.minY + 16)).tap()
+		text.typeText(" x")
+		bar("break")
+		sleep(1)
+		shot("block-codecaret")
+		text.typeText("y")
+		XCTAssertTrue(saved().hasSuffix("```\nplain x\ny\n```"))
+	}
+
+	func test_caretAfterABreakInText() {
+		launch("--empty")
+		text.tap()
+		text.typeText("Some words")
+		bar("break")
+		sleep(1)
+		shot("block-textcaret")
+		text.typeText("more")
+		XCTAssertEqual(saved(), "Some words\\\nmore")
+	}
+}

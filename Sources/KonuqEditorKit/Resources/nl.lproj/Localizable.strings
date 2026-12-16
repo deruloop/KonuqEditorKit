@@ -1,30 +1,6 @@
-"editor.delete" = "Verwijderen";
+/* Sheets: places, links and colors */
 "editor.done" = "Gereed";
-"editor.placeholder" = "Begin met typen…";
-"editor.bold" = "Vet";
-"editor.italic" = "Cursief";
-"editor.undo" = "Ongedaan maken";
-"editor.redo" = "Opnieuw";
-"editor.block.text" = "Tekstblok";
-"editor.block.title" = "Titelblok";
-"editor.block.header" = "Kopblok";
-"editor.block.paragraph" = "Alineablok";
-"editor.media.small" = "Klein";
-"editor.media.medium" = "Middel";
-"editor.media.large" = "Groot";
-"editor.media.caption.placeholder" = "Bijschrift toevoegen…";
-"editor.media.add_photos" = "Foto's toevoegen…";
-"editor.media.remove_photo" = "Foto verwijderen";
-"editor.select_all" = "Alles selecteren";
-"editor.copy" = "Kopiëren";
-"editor.copy_markdown" = "Kopiëren als Markdown";
-"editor.cut" = "Knippen";
-"editor.send" = "Sturen";
-"editor.link" = "Link";
-"editor.link.prompt.title" = "Link toevoegen";
-"editor.link.prompt.apply" = "Toevoegen";
 "editor.cancel" = "Annuleer";
-"editor.link.placeholder.text" = "tekst";
 "editor.location.title" = "Locatie toevoegen";
 "editor.location.search" = "Zoek een plaats";
 "editor.location.add" = "Toevoegen";
@@ -47,10 +23,83 @@
 "editor.dayphotos.next" = "Volgende dag";
 "editor.dayphotos.choose_date" = "Kies een datum";
 
-/* Names of undo steps, shown after "Undo" in the Mac's Edit menu */
-"editor.undo.typing" = "Typen";
-"editor.undo.paste" = "Plakken";
-"editor.undo.delete" = "Verwijderen";
-"editor.undo.change" = "Wijziging";
-"editor.undo.insert" = "Invoegen";
-"editor.undo.move" = "Verplaatsen";
+/* Blocks, as the menus name them */
+"Text" = "Tekst";
+"Title" = "Titel";
+"Heading" = "Kop";
+"Subheading" = "Tussenkop";
+"Bulleted list" = "Lijst met opsommingstekens";
+"Numbered list" = "Genummerde lijst";
+"Checkbox" = "Selectievakje";
+"Quote" = "Citaat";
+"Code" = "Code";
+"Photos" = "Foto's";
+"Table" = "Tabel";
+"Place" = "Plaats";
+"Link" = "Link";
+"Link to note" = "Link naar notitie";
+"Divider" = "Scheidingslijn";
+
+/* The menu of a block */
+"Turn into" = "Omzetten in";
+"Duplicate" = "Dupliceren";
+"Copy" = "Kopiëren";
+"Copy as Markdown" = "Kopiëren als Markdown";
+"Move up" = "Omhoog";
+"Move down" = "Omlaag";
+"Send to another note" = "Naar andere notitie sturen";
+"Delete" = "Verwijderen";
+"Block" = "Blok";
+"Add block" = "Blok toevoegen";
+"Add block below" = "Blok eronder toevoegen";
+
+/* What an empty line says */
+"Write, or press / for blocks" = "Schrijf, of typ / voor blokken";
+"Type to filter" = "Typ om te filteren";
+"List" = "Lijst";
+"To do" = "Te doen";
+
+/* Styles and the bar over the keyboard */
+"Style" = "Stijl";
+"Bold" = "Vet";
+"Italic" = "Cursief";
+"Strikethrough" = "Doorhalen";
+"Move left" = "Minder inspringen";
+"Move right" = "Meer inspringen";
+"Tag" = "Tag";
+"Line break" = "Regeleinde";
+"Hide keyboard" = "Verberg toetsenbord";
+
+/* Links */
+"Add link" = "Link toevoegen";
+"Edit link" = "Link bewerken";
+"Remove link" = "Link verwijderen";
+"Add" = "Toevoegen";
+"Save" = "Bewaar";
+
+/* Photos */
+"Add photos" = "Foto's toevoegen";
+"Remove photo" = "Foto verwijderen";
+"Remove this photo" = "Deze foto verwijderen";
+"Move photo left" = "Foto naar links";
+"Move photo right" = "Foto naar rechts";
+"Add a caption" = "Bijschrift toevoegen";
+
+/* Tables */
+"Row" = "Rij";
+"Column" = "Kolom";
+"Add row" = "Rij toevoegen";
+"Add column" = "Kolom toevoegen";
+"Insert above" = "Erboven invoegen";
+"Insert below" = "Eronder invoegen";
+"Insert left" = "Links invoegen";
+"Insert right" = "Rechts invoegen";
+"Delete row" = "Rij verwijderen";
+"Delete column" = "Kolom verwijderen";
+"Move line left" = "Naar links";
+"Move line right" = "Naar rechts";
+"Clear contents" = "Inhoud wissen";
+
+/* Code */
+"Plain text" = "Platte tekst";
+"Changes the language" = "Wijzigt de taal";

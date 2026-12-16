@@ -1,26 +1,30 @@
 # KonuqEditorKit
 
-The block editor behind [Konuq](https://apps.apple.com/app/konuq/id6766824990), a notes app for iOS. It is a UIKit table of blocks with a SwiftUI view for embedding, and every block reads and writes plain markdown.
+The note editor behind [Konuq](https://apps.apple.com/app/konuq/id6766824990), a notes app for iOS. A note is one continuous text made of blocks, and it is saved as plain markdown. It is a `UITextView` on TextKit 2 with a SwiftUI view for embedding, and has no dependencies.
 
 <p align="center">
-  <img src="Docs/editor.png" alt="A note in the editor with a title, text, checkboxes, a location chip and a photo carousel with a caption" width="300">
+  <img src="Docs/editor.png" alt="A note in the editor with a title, text, a location chip, tags, checkboxes and a photo carousel" width="300">
   &nbsp;&nbsp;
-  <img src="Docs/viewer.png" alt="The same photo full screen on black, with its caption and page dots" width="300">
+  <img src="Docs/viewer.png" alt="A photo full screen on black, with its caption and page dots" width="300">
 </p>
 
 ## Features
 
-- Blocks for text, title, subtitle, four heading levels, bullet lists, checkboxes, collapsible toggles, code, images and video
-- Inline markdown while typing: `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, `[links](https://example.com)` and `#tags`
-- Links from a toolbar button, from ⌘K, or by pasting a URL over a selection
+- Text, titles, headings, bullet, numbered and checkbox lists that nest, quotes, code, tables, photo carousels, videos and dividers, all in one text that selects and copies across blocks
+- A menu on `/` with every block, a handle beside each block to move it or open its menu, and block selection with Esc, as in Notion. Shift Return starts a new line in the same block; on the iPhone, where apps are not told about Shift, the ⇧⏎ button over the keyboard does
+- Markdown while typing: `# `, `- `, `1. `, `[] `, `> `, ```` ``` ````, `---`, `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``
+- A bar over the keyboard on iPhone and iPad, and shortcuts for a hardware keyboard
+- Tables with handles to add, move, duplicate and remove rows and columns
+- Code blocks that color 17 languages
+- Photo carousels with captions, resized by dragging a corner, with a full-screen viewer
 - Photos from this day: the photo button opens on the photos taken on the day the text around it names, with the system picker one tap away
 - Tag suggestions while a `#tag` is typed: chips above the keyboard on iPhone and iPad, a list under the cursor on the Mac
-- Photo carousels: several photos in one block, a caption under each one, page dots, up to three photos side by side on wide screens, and a full-screen viewer that swipes through them
-- Location chips: a `[📍 name](Apple Maps URL)` link drawn as a tinted pill with the place name and its area, with a search sheet and a colour picker to create one
-- Selection mode for whole blocks, with copy, cut, delete and drag to reorder
+- Location chips: a `[📍 name](Apple Maps URL)` link drawn as a tinted pill, with a search sheet and a color picker to create one
+- Links from the bar, from ⌘K, or by pasting a URL over a selection. Addresses written in the text open without being changed
 - Copy as rich text (RTF and HTML) or as markdown with ⌘⇧C
-- Undo and redo in one history for typing, blocks, photos and captions, hardware keyboard shortcuts, images dropped in from other apps
-- Theming for fonts, accent, text and tag colours. DM Sans and Space Grotesk are bundled.
+- Dictation: a transcript that is rewritten while it grows is one step of undo
+- One undo history for everything
+- Theming for fonts, accent, text and tag colors. DM Sans and Space Grotesk are bundled.
 - Localized in 13 languages
 
 ## Requirements
@@ -33,63 +37,82 @@ The block editor behind [Konuq](https://apps.apple.com/app/konuq/id6766824990), 
 In Xcode, File → Add Package Dependencies, or in `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/deruloop/KonuqEditorKit.git", from: "1.3.0")
+.package(url: "https://github.com/deruloop/KonuqEditorKit.git", from: "2.0.0")
 ```
 
 ## Usage
 
-`BlocksEditorSwiftUIShellView` is the editor. `BlocksEditorShellModel` loads blocks into it and publishes them back after every edit.
+`NoteEditor` is the editor. `NoteEditorModel` holds the note: it loads markdown, gives it back, and counts the changes in `revision`.
 
 ```swift
 import SwiftUI
 import KonuqEditorKit
 
 struct NoteScreen: View {
-	@StateObject private var editor = BlocksEditorShellModel()
+	@StateObject private var editor = NoteEditorModel()
+	@Binding var note: String
 
 	var body: some View {
-		BlocksEditorSwiftUIShellView(
-			model: editor,
-			onOpenURL: { url in UIApplication.shared.open(url) }
-		)
-		.onAppear {
-			editor.setBlocks([
-				EditorBlockSnapshot(id: UUID().uuidString, kind: .text(text: "Iceland, day two", style: .title), parentId: nil, position: 0),
-				EditorBlockSnapshot(id: UUID().uuidString, kind: .text(text: "Up early for the **waterfall**.", style: .text), parentId: nil, position: 1),
-				EditorBlockSnapshot(id: UUID().uuidString, kind: .text(text: "[ ] Book the glacier walk", style: .checkbox), parentId: nil, position: 2)
-			])
-		}
-		.onChange(of: editor.blocks) { _, blocks in
-			// [EditorBlockSnapshot] is Codable: encode it, or map it to a storage model.
-			print(blocks.count)
-		}
+		NoteEditor(editor)
+			.onAppear {
+				editor.onOpenURL = { UIApplication.shared.open($0) }
+				editor.load(note)
+			}
+			.onChange(of: editor.revision) { note = editor.markdown }
 	}
 }
 ```
 
-### Blocks
+Reading `markdown` writes the whole note out. An app that saves to disk can wait for a pause in typing first.
 
-A note is an array of `EditorBlockSnapshot`, ordered by `position`. Each snapshot has one of three kinds.
+[`Examples/EditorPrototype`](Examples/EditorPrototype) is a small app with the editor in it, and the UI tests.
 
-| Kind | Content |
+### What a note looks like
+
+Each line is a block. Lists nest by four spaces, and a backslash at the end of a line continues the same block on the next one.
+
+```markdown
+# Two weeks in Japan
+Start early and walk up **before eight**.\
+Same block, new line.
+- [x] Book the ryokan
+    - Ask for a room on the garden
+![The path at dawn](media:a.jpg "60%") ![](media:b.jpg)
+| Item | Nights |
 | --- | --- |
-| `.text(text:style:)` | Inline markdown, with a `TextStyle` such as `.text`, `.title`, `.heading3`, `.listBullet`, `.checkbox`, `.toggle` or `.code` |
-| `.image(reference:displayStyle:caption:)` | One photo, its size (`.small`, `.medium`, `.large`) and a markdown caption |
-| `.video(reference:displayStyle:)` | One video |
+| Ryokan | 4 |
+```
 
-Image snapshots that follow each other with nothing in between show as one carousel. The stored note keeps one snapshot per photo, so a host that knows nothing about carousels still reads an ordinary list of images.
+Photos on one line are a carousel. The percentage is the width of the carousel, left out when it is full. Text that only looks like a mark, such as a line starting with "1986.", is saved with a backslash before it.
 
-A checkbox keeps its state in the text, as `[ ] ` or `[x] ` at the start.
+### What the host can do
+
+| | |
+| --- | --- |
+| `insert(_:)` | Writes markdown at the caret, such as a link |
+| `focus(atEnd:)`, `endEditing()`, `isEditing` | The keyboard |
+| `undo()`, `redo()`, `canUndo`, `canRedo` | For buttons of your own. ⌘Z and the system gestures work without them |
+| `dictate(_:)`, `endDictation()`, `startNewLine()` | A transcript that grows. `onDictationInterrupted` runs when the person types meanwhile |
+| `onLinkToNote` | Adds "Link to note" to the menus: show a picker, then call `insert` with the link |
+| `onSendBlocks` | Adds "Send to another note" to the menus, and gives the markdown to send |
+| `onRequestPhotos`, `onRequestPlace` | Replace the editor's own photo and place sheets |
 
 ### Media
 
-Picked photos and videos are copied into a `NoteMedia` folder and referenced as `media:<filename>`. The folder lives in the app group named by the `AppGroupIdentifier` key of the host's Info.plist, which lets extensions read the same files. Without that key it lives in Application Support.
+Picked photos and videos are copied into a `NoteMedia` folder and referenced as `media:<filename>`. The folder lives in the app group named by the `AppGroupIdentifier` key of the host's Info.plist, which lets extensions read the same files. Without that key it lives in Application Support. `phasset:<identifier>` references to the photo library and paths are read too.
 
 `KonuqEditorMedia.loadJPEGData(for:)` turns a reference into JPEG data for export or upload.
 
-### Undo and redo
+### Coming from version 1
 
-Everything a person does in the editor goes in one history, which ⌘Z, the Mac's Edit menu and the system gestures act on. For buttons of your own, `BlocksEditorShellModel` publishes `canUndo` and `canRedo` and has `undo()` and `redo()`. `setBlocks` opens another document, so it empties the history.
+Version 1 stored a note as an array of `EditorBlockSnapshot`. That type is still here to read old notes, and `markdown` on the array turns them into a note of version 2:
+
+```swift
+let blocks = try JSONDecoder().decode([EditorBlockSnapshot].self, from: data)
+editor.load(blocks.markdown)
+```
+
+Toggles become quotes, small photos take half the width, and everything else keeps its look. Version 1 stays on the branch `old_block_style`.
 
 ### Photos from this day
 
@@ -104,7 +127,7 @@ It reads the photo library, so the host's Info.plist needs `NSPhotoLibraryUsageD
 
 ### Tag suggestions
 
-While a `#tag` is typed, the tags that match it are offered: chips in place of the keyboard bar's buttons on iPhone and iPad, a list under the cursor on the Mac (↑ ↓ to move, Tab or Return to complete, Esc to close). Picking one completes the tag and adds a space, as an ordinary edit: undo, inline styles and `onBlocksChanged` see it like typing.
+While a `#tag` is typed, the tags that match it are offered: chips in place of the keyboard bar's buttons on iPhone and iPad, a list under the cursor on the Mac (↑ ↓ to move, Tab or Return to complete, Esc to close). Picking one completes the tag and adds a space, and undo takes it back like typing.
 
 ```swift
 editor.knownTags = ["idea", "travel", "recipes"]  // in the order to offer them

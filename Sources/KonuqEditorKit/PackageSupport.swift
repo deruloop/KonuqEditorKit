@@ -4,8 +4,8 @@ import CoreText
 // Small app-level symbols the Konuq editor referenced in the host app,
 // re-provided here so the editor compiles as a standalone package.
 
-/// True when running as an iOS app on an Apple-silicon Mac (affects some keyboard handling).
-var isiOSAppOnMac: Bool {
+/// An iPad app on a Mac: a pointer, a keyboard on the desk and none on the screen.
+func isMacRuntimeHost() -> Bool {
 	ProcessInfo.processInfo.isiOSAppOnMac
 }
 
@@ -13,15 +13,6 @@ extension UIColor {
 	/// Accent color, resolved from the package's bundled asset catalog.
 	static var appAccent: UIColor {
 		KonuqEditor.theme.accent
-	}
-
-	/// Resolve an editor palette color from the package bundle, with a fallback.
-	static func editorAsset(_ name: String, fallback: UIColor = .label) -> UIColor {
-		UIColor(named: name, in: .module, compatibleWith: nil) ?? fallback
-	}
-
-	func lighter(by percentage: CGFloat = 30.0) -> UIColor? {
-		adjust(by: abs(percentage))
 	}
 
 	func darker(by percentage: CGFloat = 30.0) -> UIColor? {

@@ -33,58 +33,15 @@ final class LocationChipTests: XCTestCase {
 					   "a ')' inside the URL would end the markdown link early: \(markdown)")
 	}
 
-	func test_cellShowsTheLinkAsOneChip_andSerializesTheSameMarkdown() throws {
-		let link = EditorLocationLink.markdown(for: place)
-		let markdown = "Start at \(link) before the crowds"
-		let controller = BlocksEditorViewController(initialEmptyStyle: .text)
-		let cell = BlockCell(style: .default, reuseIdentifier: nil)
-		cell.frame = CGRect(x: 0, y: 0, width: 390, height: 120)
-		cell.delegate = controller
-		cell.configure(blockId: "b1", text: NSAttributedString(string: markdown), style: .text, isFirstBlock: false)
-
-		let shown = cell.textView.attributedText!
-		var chips: [LocationChipAttachment] = []
-		shown.enumerateAttribute(.attachment, in: NSRange(location: 0, length: shown.length)) { value, _, _ in
-			if let chip = value as? LocationChipAttachment { chips.append(chip) }
-		}
-		XCTAssertEqual(chips.count, 1)
-		XCTAssertEqual(shown.string, "Start at \u{FFFC} before the crowds")
-		XCTAssertEqual(chips.first?.place.area, "Kyoto")
-
-		// The chip draws a non-empty image.
-		let container = cell.textView.textContainer
-		let image = chips.first?.image(forBounds: .zero, textContainer: container, characterIndex: 9)
-		XCTAssertNotNil(image)
+	func test_noteShowsTheLinkAsOneChip_andSavesTheSameMarkdown() throws {
+		let markdown = "Start at \(EditorLocationLink.markdown(for: place)) before the crowds"
+		let shown = NoteMarkdown.attributed(from: markdown)
+		XCTAssertEqual(shown.string, "Start at \u{FFFC} before the crowds\n")
+		let chip = try XCTUnwrap(shown.attribute(.attachment, at: 9, effectiveRange: nil) as? LocationChipAttachment)
+		XCTAssertEqual(chip.place.area, "Kyoto")
+		let image = chip.image(forBounds: .zero, textContainer: NSTextContainer(size: CGSize(width: 300, height: 100)), characterIndex: 9)
 		XCTAssertGreaterThan(image?.size.width ?? 0, 60)
-
-		// Saving writes back exactly the markdown that was loaded.
-		XCTAssertEqual(controller.blockCell(cell, markdownFor: shown), markdown)
-
-		// Copy sees the label, not the attachment character, and the label is a real link.
-		let expanded = LocationChips.expanded(shown)
-		XCTAssertEqual(expanded.string, "Start at 📍 Saiho-ji before the crowds")
-		XCTAssertNotNil(expanded.attribute(.link, at: 10, effectiveRange: nil))
-
-		// No `.link` on the chip, so the text view paints no link underline over it,
-		// yet a tap on it still finds the place's URL.
-		let chipAttrs = shown.attributes(at: 9, effectiveRange: nil)
-		XCTAssertNil(chipAttrs[.link])
-		XCTAssertEqual(BlockCell.tappableURL(in: chipAttrs).flatMap { EditorLocationLink.place(from: $0) }?.name, place.name)
-
-		// Loading the chip text again (a second normalisation pass) keeps it that way.
-		cell.configure(blockId: "b1", text: shown, style: .text, isFirstBlock: false)
-		XCTAssertEqual(cell.textView.attributedText.string, shown.string)
-		XCTAssertNil(cell.textView.attributedText.attribute(.link, at: 9, effectiveRange: nil))
-	}
-
-	func test_ordinaryLinksStayLinks() {
-		let markdown = "See [the site](https://konuq.app) today"
-		let controller = BlocksEditorViewController(initialEmptyStyle: .text)
-		let cell = BlockCell(style: .default, reuseIdentifier: nil)
-		cell.delegate = controller
-		cell.configure(blockId: "b1", text: NSAttributedString(string: markdown), style: .text, isFirstBlock: false)
-		XCTAssertEqual(cell.textView.attributedText.string, "See the site today")
-		XCTAssertEqual(controller.blockCell(cell, markdownFor: cell.textView.attributedText), markdown)
+		XCTAssertEqual(NoteMarkdown.markdown(from: shown), markdown)
 	}
 
 	func test_hexRoundTrip() {

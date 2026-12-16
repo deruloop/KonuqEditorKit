@@ -1,30 +1,6 @@
-"editor.delete" = "削除";
+/* Sheets: places, links and colors */
 "editor.done" = "完了";
-"editor.placeholder" = "入力を始めましょう…";
-"editor.bold" = "太字";
-"editor.italic" = "斜体";
-"editor.undo" = "取り消す";
-"editor.redo" = "やり直す";
-"editor.block.text" = "テキストブロック";
-"editor.block.title" = "タイトルブロック";
-"editor.block.header" = "見出しブロック";
-"editor.block.paragraph" = "段落ブロック";
-"editor.media.small" = "小";
-"editor.media.medium" = "中";
-"editor.media.large" = "大";
-"editor.media.caption.placeholder" = "キャプションを追加…";
-"editor.media.add_photos" = "写真を追加…";
-"editor.media.remove_photo" = "写真を削除";
-"editor.select_all" = "すべて選択";
-"editor.copy" = "コピー";
-"editor.copy_markdown" = "Markdownとしてコピー";
-"editor.cut" = "カット";
-"editor.send" = "送信";
-"editor.link" = "リンク";
-"editor.link.prompt.title" = "リンクを追加";
-"editor.link.prompt.apply" = "追加";
 "editor.cancel" = "キャンセル";
-"editor.link.placeholder.text" = "テキスト";
 "editor.location.title" = "場所を追加";
 "editor.location.search" = "場所を検索";
 "editor.location.add" = "追加";
@@ -47,10 +23,83 @@
 "editor.dayphotos.next" = "次の日";
 "editor.dayphotos.choose_date" = "日付を選択";
 
-/* Names of undo steps, shown after "Undo" in the Mac's Edit menu */
-"editor.undo.typing" = "入力";
-"editor.undo.paste" = "ペースト";
-"editor.undo.delete" = "削除";
-"editor.undo.change" = "変更";
-"editor.undo.insert" = "挿入";
-"editor.undo.move" = "移動";
+/* Blocks, as the menus name them */
+"Text" = "テキスト";
+"Title" = "タイトル";
+"Heading" = "見出し";
+"Subheading" = "小見出し";
+"Bulleted list" = "箇条書き";
+"Numbered list" = "番号付きリスト";
+"Checkbox" = "チェックボックス";
+"Quote" = "引用";
+"Code" = "コード";
+"Photos" = "写真";
+"Table" = "表";
+"Place" = "場所";
+"Link" = "リンク";
+"Link to note" = "ノートへのリンク";
+"Divider" = "区切り線";
+
+/* The menu of a block */
+"Turn into" = "変換";
+"Duplicate" = "複製";
+"Copy" = "コピー";
+"Copy as Markdown" = "Markdownとしてコピー";
+"Move up" = "上へ移動";
+"Move down" = "下へ移動";
+"Send to another note" = "別のノートに送る";
+"Delete" = "削除";
+"Block" = "ブロック";
+"Add block" = "ブロックを追加";
+"Add block below" = "下にブロックを追加";
+
+/* What an empty line says */
+"Write, or press / for blocks" = "入力するか、/ でブロックを追加";
+"Type to filter" = "入力して絞り込む";
+"List" = "リスト";
+"To do" = "やること";
+
+/* Styles and the bar over the keyboard */
+"Style" = "スタイル";
+"Bold" = "太字";
+"Italic" = "斜体";
+"Strikethrough" = "取り消し線";
+"Move left" = "インデントを減らす";
+"Move right" = "インデントを増やす";
+"Tag" = "タグ";
+"Line break" = "改行";
+"Hide keyboard" = "キーボードを隠す";
+
+/* Links */
+"Add link" = "リンクを追加";
+"Edit link" = "リンクを編集";
+"Remove link" = "リンクを削除";
+"Add" = "追加";
+"Save" = "保存";
+
+/* Photos */
+"Add photos" = "写真を追加";
+"Remove photo" = "写真を削除";
+"Remove this photo" = "この写真を削除";
+"Move photo left" = "写真を左へ移動";
+"Move photo right" = "写真を右へ移動";
+"Add a caption" = "キャプションを追加";
+
+/* Tables */
+"Row" = "行";
+"Column" = "列";
+"Add row" = "行を追加";
+"Add column" = "列を追加";
+"Insert above" = "上に挿入";
+"Insert below" = "下に挿入";
+"Insert left" = "左に挿入";
+"Insert right" = "右に挿入";
+"Delete row" = "行を削除";
+"Delete column" = "列を削除";
+"Move line left" = "左へ移動";
+"Move line right" = "右へ移動";
+"Clear contents" = "内容を消去";
+
+/* Code */
+"Plain text" = "プレーンテキスト";
+"Changes the language" = "言語を変更します";
