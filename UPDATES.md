@@ -10,7 +10,7 @@ What changed in the editor, month by month, as people see it in Konuq (and in Pa
 - **Tables.** Cells grow with their text, Tab moves between them, and handles on the edges add, move, duplicate and remove rows and columns.
 - **Nested and numbered lists.** Bullets, numbers and checkboxes nest with Tab or the indent buttons, and numbers count themselves.
 - **Code with colors.** A code block colors its text in 17 languages, picked from a menu in its corner.
-- **Photo carousels.** Dragging the corner resizes the whole carousel. Photos are added with the plus, removed with the cross, and moved by holding and dragging the carousel. Videos sit in the same place and play full screen.
+- **Photo carousels.** Dragging the corner resizes the whole carousel, and the next photos fill the space a smaller one leaves. Photos are added with the plus, removed with the cross, and moved by holding and dragging the carousel. Videos sit in the same place and play full screen.
 - **Notes as markdown.** A note is saved as plain markdown, with standard tables and lists. Notes from the earlier editor are converted: collapsible toggles become quotes, the rest keeps its look.
 - **Undo and redo.** Typing, pasting, formatting, moving blocks, photos and captions share one history, so ⌘Z and ⇧⌘Z go back and forth in the order things happened. A pause in typing or a new place in the text starts a new step, and the keyboard stays as it is. Before, text just typed was not in the history.
 - **Content from the first frame.** A note opens with its text already there.

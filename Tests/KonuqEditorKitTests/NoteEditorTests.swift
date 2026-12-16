@@ -367,6 +367,38 @@ final class NoteEditorTests: XCTestCase {
 		XCTAssertEqual(PhotoMetrics(items, width: 720).columns, 2)
 	}
 
+	func testSmallerCarouselShowsTheNextPhotos() {
+		let items = (0..<3).map { PhotoAttachment.Item(reference: "/\($0)") }
+		let full = PhotoMetrics(items, width: 370)
+		XCTAssertEqual(full.page, 370)
+		XCTAssertEqual(full.stops, [0, 378, 756])
+		// Two beside each other, then the third: the last stop ends with the text.
+		let half = PhotoMetrics(items, width: 370, fraction: 0.5)
+		XCTAssertEqual(half.page, 181)
+		XCTAssertEqual(half.stops, [0, 189])
+		let most = PhotoMetrics(items, width: 370, fraction: 0.75)
+		XCTAssertEqual(most.stops.last, most.scroll)
+		XCTAssertEqual(most.stops.count, 3)
+		// All three fit: nothing to scroll and no dots.
+		let third = PhotoMetrics(items, width: 370, fraction: 1 / 3)
+		XCTAssertEqual(third.stops, [0])
+		XCTAssertEqual(third.dots, 0)
+		// The object keeps the text's width; a single photo takes its own.
+		XCTAssertEqual(PhotoAttachment(items: items, fraction: 0.5).size(forWidth: 370).width, 370)
+		XCTAssertEqual(PhotoAttachment(items: [items[0]], fraction: 0.5).size(forWidth: 370).width, 185)
+		for width in stride(from: CGFloat(300), through: 900, by: 37) {
+			for count in 2...7 {
+				let items = (0..<count).map { PhotoAttachment.Item(reference: "/\($0)") }
+				for fraction in stride(from: CGFloat(0.25), through: 1, by: 0.01) {
+					let metrics = PhotoMetrics(items, width: width, fraction: fraction)
+					XCTAssertEqual(metrics.stops, metrics.stops.sorted())
+					XCTAssertEqual(metrics.stops.last, metrics.scroll)
+					for (a, b) in zip(metrics.stops, metrics.stops.dropFirst()) where metrics.scroll > metrics.step * 0.25 { XCTAssertGreaterThan(b - a, metrics.step * 0.2) }
+				}
+			}
+		}
+	}
+
 	// MARK: Undo inside objects
 
 	func testTableTypingIsInTheNotesUndo() throws {

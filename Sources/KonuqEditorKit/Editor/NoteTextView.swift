@@ -63,7 +63,7 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 	private let gripPan = UIPanGestureRecognizer()
 	private let objectTap = UITapGestureRecognizer()
 	private let anyTouch = PassiveTouch()
-	private var resizing: (photo: PhotoAttachment, start: CGFloat)?
+	private var resizing: (photo: PhotoAttachment, start: CGFloat, rate: CGFloat, view: PhotoView)?
 	var isLoading = false
 	private var lastCaret = 0
 	private var visibleHeight: CGFloat = 0
@@ -1026,6 +1026,11 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 				let view = self.view(for: attachment)
 				let target = frame.offsetBy(dx: fragment.layoutFragmentFrame.minX + self.textContainerInset.left, dy: fragment.layoutFragmentFrame.minY + self.textContainerInset.top)
 				if view.frame != target { view.frame = target; view.setNeedsLayout() }
+				if let photos = view as? PhotoView {
+					// Where the page is wider than its text, the photos end with the text.
+					let margin = self.bounds.width - target.maxX
+					photos.margin = margin < 60 ? margin : 0
+				}
 				view.isHidden = false
 			}
 			return true
@@ -1228,11 +1233,11 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		case .began:
 			let point = gripPan.location(in: self), moved = gripPan.translation(in: self)
 			guard let view = photo(at: CGPoint(x: point.x - moved.x, y: point.y - moved.y)) else { return }
-			resizing = (view.attachment, view.attachment.fraction)
+			let width = bounds.width - textContainerInset.left - textContainerInset.right
+			resizing = (view.attachment, view.attachment.fraction, view.attachment.items.count > 1 ? view.beginResizing() : 1 / width, view)
 		case .changed:
 			guard let resizing else { return }
-			let width = bounds.width - textContainerInset.left - textContainerInset.right
-			var fraction = min(max(resizing.start + gripPan.translation(in: self).x / width, PhotoAttachment.minimumFraction), 1)
+			var fraction = min(max(resizing.start + gripPan.translation(in: self).x * resizing.rate, PhotoAttachment.minimumFraction), 1)
 			if let snap = PhotoAttachment.snaps.min(by: { abs($0 - fraction) < abs($1 - fraction) }), abs(snap - fraction) < 0.03 { fraction = snap }
 			guard fraction != resizing.photo.fraction else { return }
 			if PhotoAttachment.snaps.contains(fraction) { UISelectionFeedbackGenerator().selectionChanged() }
@@ -1242,6 +1247,7 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 			guard let resizing else { return }
 			self.resizing = nil
 			resize(resizing.photo, to: resizing.photo.fraction, from: resizing.start)
+			resizing.view.endResizing()
 		default: break
 		}
 	}

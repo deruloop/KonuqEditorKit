@@ -16,7 +16,7 @@ The note editor behind [Konuq](https://apps.apple.com/app/konuq/id6766824990), a
 - A bar over the keyboard on iPhone and iPad, and shortcuts for a hardware keyboard
 - Tables with handles to add, move, duplicate and remove rows and columns
 - Code blocks that color 17 languages
-- Photo carousels with captions, resized by dragging a corner, with a full-screen viewer
+- Photo carousels with captions, resized by dragging a corner; a smaller one shows the next photos beside the first, with a full-screen viewer
 - Photos from this day: the photo button opens on the photos taken on the day the text around it names, with the system picker one tap away
 - Tag suggestions while a `#tag` is typed: chips above the keyboard on iPhone and iPad, a list under the cursor on the Mac
 - Location chips: a `[📍 name](Apple Maps URL)` link drawn as a tinted pill, with a search sheet and a color picker to create one
@@ -83,7 +83,7 @@ Same block, new line.
 | Ryokan | 4 |
 ```
 
-Photos on one line are a carousel. The percentage is the width of the carousel, left out when it is full. Text that only looks like a mark, such as a line starting with "1986.", is saved with a backslash before it.
+Photos on one line are a carousel. The percentage is the width of one photo, left out when it is full; the next photos fill the rest of the line. Text that only looks like a mark, such as a line starting with "1986.", is saved with a backslash before it.
 
 ### What the host can do
 
