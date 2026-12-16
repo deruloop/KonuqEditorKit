@@ -1,30 +1,6 @@
-"editor.delete" = "Elimina";
+/* Sheets: places, links and colors */
 "editor.done" = "Fine";
-"editor.placeholder" = "Inizia a scrivere…";
-"editor.bold" = "Grassetto";
-"editor.italic" = "Corsivo";
-"editor.undo" = "Annulla";
-"editor.redo" = "Ripristina";
-"editor.block.text" = "Blocco testo";
-"editor.block.title" = "Blocco titolo";
-"editor.block.header" = "Blocco intestazione";
-"editor.block.paragraph" = "Blocco paragrafo";
-"editor.media.small" = "Piccola";
-"editor.media.medium" = "Media";
-"editor.media.large" = "Grande";
-"editor.media.caption.placeholder" = "Aggiungi una didascalia…";
-"editor.media.add_photos" = "Aggiungi foto…";
-"editor.media.remove_photo" = "Rimuovi foto";
-"editor.select_all" = "Seleziona tutto";
-"editor.copy" = "Copia";
-"editor.copy_markdown" = "Copia come Markdown";
-"editor.cut" = "Taglia";
-"editor.send" = "Invia";
-"editor.link" = "Link";
-"editor.link.prompt.title" = "Aggiungi link";
-"editor.link.prompt.apply" = "Aggiungi";
 "editor.cancel" = "Annulla";
-"editor.link.placeholder.text" = "testo";
 "editor.location.title" = "Aggiungi luogo";
 "editor.location.search" = "Cerca un luogo";
 "editor.location.add" = "Aggiungi";
@@ -47,10 +23,83 @@
 "editor.dayphotos.next" = "Giorno successivo";
 "editor.dayphotos.choose_date" = "Scegli una data";
 
-/* Names of undo steps, shown after "Undo" in the Mac's Edit menu */
-"editor.undo.typing" = "Inserimento testo";
-"editor.undo.paste" = "Incolla";
-"editor.undo.delete" = "Elimina";
-"editor.undo.change" = "Modifica";
-"editor.undo.insert" = "Inserisci";
-"editor.undo.move" = "Sposta";
+/* Blocks, as the menus name them */
+"Text" = "Testo";
+"Title" = "Titolo";
+"Heading" = "Intestazione";
+"Subheading" = "Sottotitolo";
+"Bulleted list" = "Elenco puntato";
+"Numbered list" = "Elenco numerato";
+"Checkbox" = "Casella";
+"Quote" = "Citazione";
+"Code" = "Codice";
+"Photos" = "Foto";
+"Table" = "Tabella";
+"Place" = "Luogo";
+"Link" = "Link";
+"Link to note" = "Link a una nota";
+"Divider" = "Divisore";
+
+/* The menu of a block */
+"Turn into" = "Trasforma in";
+"Duplicate" = "Duplica";
+"Copy" = "Copia";
+"Copy as Markdown" = "Copia come Markdown";
+"Move up" = "Sposta su";
+"Move down" = "Sposta giù";
+"Send to another note" = "Invia a un'altra nota";
+"Delete" = "Elimina";
+"Block" = "Blocco";
+"Add block" = "Aggiungi blocco";
+"Add block below" = "Aggiungi blocco sotto";
+
+/* What an empty line says */
+"Write, or press / for blocks" = "Scrivi, o premi / per i blocchi";
+"Type to filter" = "Scrivi per filtrare";
+"List" = "Elenco";
+"To do" = "Da fare";
+
+/* Styles and the bar over the keyboard */
+"Style" = "Stile";
+"Bold" = "Grassetto";
+"Italic" = "Corsivo";
+"Strikethrough" = "Barrato";
+"Move left" = "Riduci rientro";
+"Move right" = "Aumenta rientro";
+"Tag" = "Tag";
+"Line break" = "A capo";
+"Hide keyboard" = "Nascondi tastiera";
+
+/* Links */
+"Add link" = "Aggiungi link";
+"Edit link" = "Modifica link";
+"Remove link" = "Rimuovi link";
+"Add" = "Aggiungi";
+"Save" = "Salva";
+
+/* Photos */
+"Add photos" = "Aggiungi foto";
+"Remove photo" = "Rimuovi foto";
+"Remove this photo" = "Rimuovi questa foto";
+"Move photo left" = "Sposta foto a sinistra";
+"Move photo right" = "Sposta foto a destra";
+"Add a caption" = "Aggiungi una didascalia";
+
+/* Tables */
+"Row" = "Riga";
+"Column" = "Colonna";
+"Add row" = "Aggiungi riga";
+"Add column" = "Aggiungi colonna";
+"Insert above" = "Inserisci sopra";
+"Insert below" = "Inserisci sotto";
+"Insert left" = "Inserisci a sinistra";
+"Insert right" = "Inserisci a destra";
+"Delete row" = "Elimina riga";
+"Delete column" = "Elimina colonna";
+"Move line left" = "Sposta a sinistra";
+"Move line right" = "Sposta a destra";
+"Clear contents" = "Cancella contenuto";
+
+/* Code */
+"Plain text" = "Testo semplice";
+"Changes the language" = "Cambia il linguaggio";

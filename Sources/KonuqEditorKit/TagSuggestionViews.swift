@@ -3,7 +3,7 @@ import UIKit
 /// A suggested tag, colored like the same tag in the text.
 enum TagSuggestionChip {
 	static func make(tag: String, highlighted: Bool = false, onTap: @escaping (String) -> Void) -> UIButton {
-		let style = BlockCell.tagStyle(for: tag)
+		let style = TagStyle.style(for: tag)
 		var config = UIButton.Configuration.filled()
 		config.baseBackgroundColor = style.background
 		config.baseForegroundColor = style.text

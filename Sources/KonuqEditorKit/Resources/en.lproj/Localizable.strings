@@ -1,30 +1,6 @@
-"editor.delete" = "Delete";
+/* Sheets: places, links and colors */
 "editor.done" = "Done";
-"editor.placeholder" = "Start typing…";
-"editor.bold" = "Bold";
-"editor.italic" = "Italic";
-"editor.undo" = "Undo";
-"editor.redo" = "Redo";
-"editor.block.text" = "Text block";
-"editor.block.title" = "Title block";
-"editor.block.header" = "Header block";
-"editor.block.paragraph" = "Paragraph block";
-"editor.media.small" = "Small";
-"editor.media.medium" = "Medium";
-"editor.media.large" = "Large";
-"editor.media.caption.placeholder" = "Add a caption…";
-"editor.media.add_photos" = "Add photos…";
-"editor.media.remove_photo" = "Remove photo";
-"editor.select_all" = "Select All";
-"editor.copy" = "Copy";
-"editor.copy_markdown" = "Copy as Markdown";
-"editor.cut" = "Cut";
-"editor.send" = "Send";
-"editor.link" = "Link";
-"editor.link.prompt.title" = "Add link";
-"editor.link.prompt.apply" = "Add";
 "editor.cancel" = "Cancel";
-"editor.link.placeholder.text" = "text";
 "editor.location.title" = "Add location";
 "editor.location.search" = "Search for a place";
 "editor.location.add" = "Add";
@@ -47,10 +23,83 @@
 "editor.dayphotos.next" = "Next day";
 "editor.dayphotos.choose_date" = "Choose a date";
 
-/* Names of undo steps, shown after "Undo" in the Mac's Edit menu */
-"editor.undo.typing" = "Typing";
-"editor.undo.paste" = "Paste";
-"editor.undo.delete" = "Delete";
-"editor.undo.change" = "Change";
-"editor.undo.insert" = "Insert";
-"editor.undo.move" = "Move";
+/* Blocks, as the menus name them */
+"Text" = "Text";
+"Title" = "Title";
+"Heading" = "Heading";
+"Subheading" = "Subheading";
+"Bulleted list" = "Bulleted list";
+"Numbered list" = "Numbered list";
+"Checkbox" = "Checkbox";
+"Quote" = "Quote";
+"Code" = "Code";
+"Photos" = "Photos";
+"Table" = "Table";
+"Place" = "Place";
+"Link" = "Link";
+"Link to note" = "Link to note";
+"Divider" = "Divider";
+
+/* The menu of a block */
+"Turn into" = "Turn into";
+"Duplicate" = "Duplicate";
+"Copy" = "Copy";
+"Copy as Markdown" = "Copy as Markdown";
+"Move up" = "Move up";
+"Move down" = "Move down";
+"Send to another note" = "Send to another note";
+"Delete" = "Delete";
+"Block" = "Block";
+"Add block" = "Add block";
+"Add block below" = "Add block below";
+
+/* What an empty line says */
+"Write, or press / for blocks" = "Write, or press / for blocks";
+"Type to filter" = "Type to filter";
+"List" = "List";
+"To do" = "To do";
+
+/* Styles and the bar over the keyboard */
+"Style" = "Style";
+"Bold" = "Bold";
+"Italic" = "Italic";
+"Strikethrough" = "Strikethrough";
+"Move left" = "Move left";
+"Move right" = "Move right";
+"Tag" = "Tag";
+"Line break" = "Line break";
+"Hide keyboard" = "Hide keyboard";
+
+/* Links */
+"Add link" = "Add link";
+"Edit link" = "Edit link";
+"Remove link" = "Remove link";
+"Add" = "Add";
+"Save" = "Save";
+
+/* Photos */
+"Add photos" = "Add photos";
+"Remove photo" = "Remove photo";
+"Remove this photo" = "Remove this photo";
+"Move photo left" = "Move photo left";
+"Move photo right" = "Move photo right";
+"Add a caption" = "Add a caption";
+
+/* Tables */
+"Row" = "Row";
+"Column" = "Column";
+"Add row" = "Add row";
+"Add column" = "Add column";
+"Insert above" = "Insert above";
+"Insert below" = "Insert below";
+"Insert left" = "Insert left";
+"Insert right" = "Insert right";
+"Delete row" = "Delete row";
+"Delete column" = "Delete column";
+"Move line left" = "Move left";
+"Move line right" = "Move right";
+"Clear contents" = "Clear contents";
+
+/* Code */
+"Plain text" = "Plain text";
+"Changes the language" = "Changes the language";

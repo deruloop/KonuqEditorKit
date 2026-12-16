@@ -12,13 +12,13 @@ extension NSAttributedString.Key {
 /// it whole, and a tap opens the URL stored in the link-URL attribute. The character carries no
 /// `.link`, so the text view never paints its link styling (an underline) over the chip.
 ///
-/// TextKit 1 renders attachments as images, so the pill is drawn on demand in
+/// Text attachments are shown as images, so the pill is drawn on demand in
 /// `image(forBounds:…)` with the colours of the current appearance. The cell invalidates
 /// its display when the appearance changes.
 final class LocationChipAttachment: NSTextAttachment {
 	let place: EditorLocationLink.Place
 	let label: String
-	let font: UIFont
+	var font: UIFont
 
 	init(place: EditorLocationLink.Place, label: String, font: UIFont) {
 		self.place = place
@@ -151,33 +151,6 @@ final class LocationChipAttachment: NSTextAttachment {
 				arrow.draw(at: CGPoint(x: x, y: y))
 			}
 		}
-	}
-}
-
-enum LocationChips {
-	/// The cell's `.appInlineLinkUrl` key (file-private there): where a chip keeps its URL.
-	private static let linkUrlKey = NSAttributedString.Key("app.inline.link.url")
-
-	/// The chip text with every chip replaced by its `📍 name` label, keeping the link: what
-	/// copy, cut and any plain-text reader should see.
-	static func expanded(_ text: NSAttributedString) -> NSAttributedString {
-		guard text.length > 0 else { return text }
-		let out = NSMutableAttributedString(attributedString: text)
-		var ranges: [(NSRange, String)] = []
-		out.enumerateAttribute(.appInlineLocationLabel, in: NSRange(location: 0, length: out.length), options: .reverse) { value, range, _ in
-			if let label = value as? String { ranges.append((range, label)) }
-		}
-		for (range, label) in ranges {
-			var attrs = out.attributes(at: range.location, effectiveRange: nil)
-			attrs.removeValue(forKey: .attachment)
-			attrs.removeValue(forKey: .appInlineLocationLabel)
-			// The chip itself carries no `.link`; the expanded label is an ordinary link.
-			if attrs[.link] == nil, let url = (attrs[linkUrlKey] as? String).flatMap(URL.init(string:)) {
-				attrs[.link] = url
-			}
-			out.replaceCharacters(in: range, with: NSAttributedString(string: label, attributes: attrs))
-		}
-		return out
 	}
 }
 

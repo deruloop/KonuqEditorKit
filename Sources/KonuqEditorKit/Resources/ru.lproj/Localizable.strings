@@ -1,30 +1,6 @@
-"editor.delete" = "Удалить";
+/* Sheets: places, links and colors */
 "editor.done" = "Готово";
-"editor.placeholder" = "Начните писать…";
-"editor.bold" = "Полужирный";
-"editor.italic" = "Курсив";
-"editor.undo" = "Отменить";
-"editor.redo" = "Повторить";
-"editor.block.text" = "Текстовый блок";
-"editor.block.title" = "Блок заголовка";
-"editor.block.header" = "Блок подзаголовка";
-"editor.block.paragraph" = "Блок абзаца";
-"editor.media.small" = "Маленький";
-"editor.media.medium" = "Средний";
-"editor.media.large" = "Большой";
-"editor.media.caption.placeholder" = "Добавить подпись…";
-"editor.media.add_photos" = "Добавить фото…";
-"editor.media.remove_photo" = "Удалить фото";
-"editor.select_all" = "Выбрать все";
-"editor.copy" = "Копировать";
-"editor.copy_markdown" = "Копировать как Markdown";
-"editor.cut" = "Вырезать";
-"editor.send" = "Отправить";
-"editor.link" = "Ссылка";
-"editor.link.prompt.title" = "Добавить ссылку";
-"editor.link.prompt.apply" = "Добавить";
 "editor.cancel" = "Отмена";
-"editor.link.placeholder.text" = "текст";
 "editor.location.title" = "Добавить место";
 "editor.location.search" = "Найти место";
 "editor.location.add" = "Добавить";
@@ -47,10 +23,83 @@
 "editor.dayphotos.next" = "Следующий день";
 "editor.dayphotos.choose_date" = "Выбрать дату";
 
-/* Names of undo steps, shown after "Undo" in the Mac's Edit menu */
-"editor.undo.typing" = "Ввод текста";
-"editor.undo.paste" = "Вставка";
-"editor.undo.delete" = "Удаление";
-"editor.undo.change" = "Изменение";
-"editor.undo.insert" = "Добавление";
-"editor.undo.move" = "Перемещение";
+/* Blocks, as the menus name them */
+"Text" = "Текст";
+"Title" = "Заголовок";
+"Heading" = "Раздел";
+"Subheading" = "Подзаголовок";
+"Bulleted list" = "Маркированный список";
+"Numbered list" = "Нумерованный список";
+"Checkbox" = "Флажок";
+"Quote" = "Цитата";
+"Code" = "Код";
+"Photos" = "Фото";
+"Table" = "Таблица";
+"Place" = "Место";
+"Link" = "Ссылка";
+"Link to note" = "Ссылка на заметку";
+"Divider" = "Разделитель";
+
+/* The menu of a block */
+"Turn into" = "Превратить в";
+"Duplicate" = "Дублировать";
+"Copy" = "Копировать";
+"Copy as Markdown" = "Копировать как Markdown";
+"Move up" = "Переместить вверх";
+"Move down" = "Переместить вниз";
+"Send to another note" = "Отправить в другую заметку";
+"Delete" = "Удалить";
+"Block" = "Блок";
+"Add block" = "Добавить блок";
+"Add block below" = "Добавить блок ниже";
+
+/* What an empty line says */
+"Write, or press / for blocks" = "Пишите или нажмите / для блоков";
+"Type to filter" = "Введите для поиска";
+"List" = "Список";
+"To do" = "Задача";
+
+/* Styles and the bar over the keyboard */
+"Style" = "Стиль";
+"Bold" = "Полужирный";
+"Italic" = "Курсив";
+"Strikethrough" = "Зачёркнутый";
+"Move left" = "Уменьшить отступ";
+"Move right" = "Увеличить отступ";
+"Tag" = "Тег";
+"Line break" = "Разрыв строки";
+"Hide keyboard" = "Скрыть клавиатуру";
+
+/* Links */
+"Add link" = "Добавить ссылку";
+"Edit link" = "Изменить ссылку";
+"Remove link" = "Удалить ссылку";
+"Add" = "Добавить";
+"Save" = "Сохранить";
+
+/* Photos */
+"Add photos" = "Добавить фото";
+"Remove photo" = "Удалить фото";
+"Remove this photo" = "Удалить это фото";
+"Move photo left" = "Переместить фото влево";
+"Move photo right" = "Переместить фото вправо";
+"Add a caption" = "Добавить подпись";
+
+/* Tables */
+"Row" = "Строка";
+"Column" = "Столбец";
+"Add row" = "Добавить строку";
+"Add column" = "Добавить столбец";
+"Insert above" = "Вставить выше";
+"Insert below" = "Вставить ниже";
+"Insert left" = "Вставить слева";
+"Insert right" = "Вставить справа";
+"Delete row" = "Удалить строку";
+"Delete column" = "Удалить столбец";
+"Move line left" = "Переместить влево";
+"Move line right" = "Переместить вправо";
+"Clear contents" = "Очистить";
+
+/* Code */
+"Plain text" = "Обычный текст";
+"Changes the language" = "Меняет язык";

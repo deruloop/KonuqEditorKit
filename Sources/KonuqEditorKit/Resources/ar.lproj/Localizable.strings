@@ -1,30 +1,6 @@
-"editor.delete" = "حذف";
+/* Sheets: places, links and colors */
 "editor.done" = "تم";
-"editor.placeholder" = "ابدأ الكتابة…";
-"editor.bold" = "عريض";
-"editor.italic" = "مائل";
-"editor.undo" = "تراجع";
-"editor.redo" = "إعادة";
-"editor.block.text" = "كتلة نص";
-"editor.block.title" = "كتلة عنوان";
-"editor.block.header" = "كتلة ترويسة";
-"editor.block.paragraph" = "كتلة فقرة";
-"editor.media.small" = "صغيرة";
-"editor.media.medium" = "متوسطة";
-"editor.media.large" = "كبيرة";
-"editor.media.caption.placeholder" = "أضف تعليقًا…";
-"editor.media.add_photos" = "أضف صورًا…";
-"editor.media.remove_photo" = "إزالة الصورة";
-"editor.select_all" = "تحديد الكل";
-"editor.copy" = "نسخ";
-"editor.copy_markdown" = "نسخ بصيغة Markdown";
-"editor.cut" = "قص";
-"editor.send" = "إرسال";
-"editor.link" = "رابط";
-"editor.link.prompt.title" = "إضافة رابط";
-"editor.link.prompt.apply" = "إضافة";
 "editor.cancel" = "إلغاء";
-"editor.link.placeholder.text" = "نص";
 "editor.location.title" = "إضافة موقع";
 "editor.location.search" = "ابحث عن مكان";
 "editor.location.add" = "إضافة";
@@ -47,10 +23,83 @@
 "editor.dayphotos.next" = "اليوم التالي";
 "editor.dayphotos.choose_date" = "اختيار تاريخ";
 
-/* Names of undo steps, shown after "Undo" in the Mac's Edit menu */
-"editor.undo.typing" = "الكتابة";
-"editor.undo.paste" = "اللصق";
-"editor.undo.delete" = "الحذف";
-"editor.undo.change" = "التغيير";
-"editor.undo.insert" = "الإدراج";
-"editor.undo.move" = "النقل";
+/* Blocks, as the menus name them */
+"Text" = "نص";
+"Title" = "عنوان";
+"Heading" = "عنوان رئيسي";
+"Subheading" = "عنوان فرعي";
+"Bulleted list" = "قائمة نقطية";
+"Numbered list" = "قائمة مرقمة";
+"Checkbox" = "مربع اختيار";
+"Quote" = "اقتباس";
+"Code" = "رمز برمجي";
+"Photos" = "صور";
+"Table" = "جدول";
+"Place" = "مكان";
+"Link" = "رابط";
+"Link to note" = "رابط إلى ملاحظة";
+"Divider" = "فاصل";
+
+/* The menu of a block */
+"Turn into" = "تحويل إلى";
+"Duplicate" = "تكرار";
+"Copy" = "نسخ";
+"Copy as Markdown" = "نسخ بصيغة Markdown";
+"Move up" = "نقل لأعلى";
+"Move down" = "نقل لأسفل";
+"Send to another note" = "إرسال إلى ملاحظة أخرى";
+"Delete" = "حذف";
+"Block" = "كتلة";
+"Add block" = "إضافة كتلة";
+"Add block below" = "إضافة كتلة أدناه";
+
+/* What an empty line says */
+"Write, or press / for blocks" = "اكتب، أو اضغط / لإضافة كتل";
+"Type to filter" = "اكتب للتصفية";
+"List" = "قائمة";
+"To do" = "مهمة";
+
+/* Styles and the bar over the keyboard */
+"Style" = "النمط";
+"Bold" = "عريض";
+"Italic" = "مائل";
+"Strikethrough" = "يتوسطه خط";
+"Move left" = "إزاحة إلى الخارج";
+"Move right" = "إزاحة إلى الداخل";
+"Tag" = "وسم";
+"Line break" = "سطر جديد";
+"Hide keyboard" = "إخفاء لوحة المفاتيح";
+
+/* Links */
+"Add link" = "إضافة رابط";
+"Edit link" = "تعديل الرابط";
+"Remove link" = "إزالة الرابط";
+"Add" = "إضافة";
+"Save" = "حفظ";
+
+/* Photos */
+"Add photos" = "إضافة صور";
+"Remove photo" = "إزالة الصورة";
+"Remove this photo" = "إزالة هذه الصورة";
+"Move photo left" = "نقل الصورة لليسار";
+"Move photo right" = "نقل الصورة لليمين";
+"Add a caption" = "إضافة تعليق";
+
+/* Tables */
+"Row" = "صف";
+"Column" = "عمود";
+"Add row" = "إضافة صف";
+"Add column" = "إضافة عمود";
+"Insert above" = "إدراج أعلاه";
+"Insert below" = "إدراج أدناه";
+"Insert left" = "إدراج على اليسار";
+"Insert right" = "إدراج على اليمين";
+"Delete row" = "حذف الصف";
+"Delete column" = "حذف العمود";
+"Move line left" = "نقل لليسار";
+"Move line right" = "نقل لليمين";
+"Clear contents" = "مسح المحتوى";
+
+/* Code */
+"Plain text" = "نص عادي";
+"Changes the language" = "يغيّر لغة البرمجة";
