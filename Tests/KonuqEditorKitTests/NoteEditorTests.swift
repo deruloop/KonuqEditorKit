@@ -400,6 +400,25 @@ final class NoteEditorTests: XCTestCase {
 		}
 	}
 
+	/// A note can hold a hundred photos, and each page is a text field and a few views.
+	func testCarouselMakesOnlyThePagesInView() throws {
+		view.load((0..<10).map { "![\($0)](/\($0).jpg)" }.joined(separator: " ") + "\nend")
+		host()
+		RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+		let (_, carousel) = try XCTUnwrap(photos())
+		carousel.layoutIfNeeded()
+		func captions() -> [String] {
+			let pager = carousel.subviews.compactMap { $0 as? UIScrollView }.first
+			return pager?.subviews.flatMap(\.subviews).compactMap { ($0 as? NoteCaptionView)?.text } ?? []
+		}
+		XCTAssertEqual(captions(), ["0", "1"])
+		carousel.show(9, animated: false)
+		XCTAssertEqual(captions(), ["0", "1", "8", "9"])
+		carousel.show(5, animated: false)
+		XCTAssertEqual(captions(), ["0", "1", "4", "5", "6", "8", "9"])
+		XCTAssertEqual(carousel.front, 5)
+	}
+
 	// MARK: Undo inside objects
 
 	func testTableTypingIsInTheNotesUndo() throws {
@@ -742,6 +761,15 @@ final class NoteEditorTests: XCTestCase {
 		XCTAssertEqual(view.markdown, "Start")
 		view.undoManager?.redo()
 		XCTAssertEqual(view.markdown, "Start Hello there, friend.")
+	}
+
+	/// The system can clear the history while words come in, which turns undo on again.
+	func testDictationSurvivesAClearedHistory() {
+		view.load("Start")
+		view.onEdit = { [weak view] in view?.undoManager?.removeAllActions() }
+		view.dictate("one")
+		view.dictate("one two")
+		XCTAssertEqual(view.markdown, "Start one two")
 	}
 
 	func testTypingInterruptsDictation() {

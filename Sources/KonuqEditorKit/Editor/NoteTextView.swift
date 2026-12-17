@@ -236,10 +236,12 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 
 	/// Every change the editor makes itself goes through here, so undo takes it back in
 	/// the same order as typing.
-	func replace(_ range: NSRange, with text: NSAttributedString, caret: NSRange) {
+	/// Without `registersUndo` the one who asks has a step of undo of its own. (The undo
+	/// manager's own switch is no help: the system turns it on again when it clears the history.)
+	func replace(_ range: NSRange, with text: NSAttributedString, caret: NSRange, registersUndo: Bool = true) {
 		let old = textStorage.attributedSubstring(from: range)
 		let oldSelection = selectedRange
-		undoManager?.registerUndo(withTarget: self) { $0.replace(NSRange(location: range.location, length: text.length), with: old, caret: oldSelection) }
+		if registersUndo { undoManager?.registerUndo(withTarget: self) { $0.replace(NSRange(location: range.location, length: text.length), with: old, caret: oldSelection) } }
 		inputDelegate?.textWillChange(self)
 		textStorage.replaceCharacters(in: range, with: text)
 		inputDelegate?.textDidChange(self)

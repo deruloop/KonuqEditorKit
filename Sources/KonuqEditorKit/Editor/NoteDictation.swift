@@ -38,9 +38,7 @@ extension NoteTextView {
 
 	private func write(_ text: NSAttributedString, _ session: Dictation) {
 		isDictating = true
-		undoManager?.disableUndoRegistration()
-		replace(session.range, with: text, caret: NSRange(location: session.range.location + text.length, length: 0))
-		undoManager?.enableUndoRegistration()
+		replace(session.range, with: text, caret: NSRange(location: session.range.location + text.length, length: 0), registersUndo: false)
 		session.range.length = text.length
 		isDictating = false
 		if let end = selectedTextRange?.end { reveal(caretRect(for: end), animated: true) }
