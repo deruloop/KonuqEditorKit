@@ -16,14 +16,13 @@ struct NoteTable: Equatable {
 	init?(markdownLines lines: [String]) {
 		// A backslash at the end joins two lines of text.
 		guard lines.count > 1, lines[0].contains("|"), lines[0].reversed().prefix(while: { $0 == "\\" }).count % 2 == 0 else { return nil }
-		let separator = Self.cells(lines[1])
-		guard lines[1].contains("-"), lines[1].contains("|"), !separator.isEmpty,
-			  separator.allSatisfy({ $0.filter { $0 == "-" }.count > 1 && $0.allSatisfy { "-:".contains($0) } }) else { return nil }
 		let header = Self.cells(lines[0])
-		guard header.count == separator.count else { return nil }
+		guard Self.isRule(lines[1], columns: header.count) else { return nil }
 		var rows = [header]
-		for line in lines.dropFirst(2) {
+		for (index, line) in lines.enumerated().dropFirst(2) {
 			guard line.hasPrefix("|") else { break }
+			// The line under this one is the rule of a table of its own, right below.
+			if index + 1 < lines.count, Self.isRule(lines[index + 1], columns: Self.cells(line).count) { break }
 			var row = Array(Self.cells(line).prefix(header.count))
 			row += Array(repeating: "", count: header.count - row.count)
 			rows.append(row)
@@ -31,12 +30,19 @@ struct NoteTable: Equatable {
 		self.rows = rows
 	}
 
+	/// The line of dashes under the first row.
+	private static func isRule(_ line: String, columns: Int) -> Bool {
+		guard columns > 0, line.contains("|"), line.allSatisfy({ "-:| \t".contains($0) }) else { return false }
+		let cells = cells(line)
+		return cells.count == columns && cells.allSatisfy { $0.filter { $0 == "-" }.count > 1 && !$0.contains(" ") }
+	}
+
 	private static func cells(_ line: String) -> [String] {
 		var out: [String] = []
 		var cell = ""
 		var escaping = false
 		for ch in line.trimmingCharacters(in: .whitespaces) {
-			if escaping { cell += ch == "|" ? "|" : "\\\(ch)"; escaping = false; continue }
+			if escaping { cell += ch == "|" || ch == "-" ? String(ch) : "\\\(ch)"; escaping = false; continue }
 			if ch == "\\" { escaping = true; continue }
 			if ch == "|" { out.append(cell); cell = "" } else { cell.append(ch) }
 		}
@@ -85,13 +91,19 @@ struct NoteTable: Equatable {
 			"| " + cells.map { $0.replacingOccurrences(of: "|", with: "\\|").replacingOccurrences(of: "\n", with: "<br>") }.joined(separator: " | ") + " |"
 		}
 		var lines = rows.map(line)
+		// A row of dashes is not a rule.
+		for i in lines.indices where i > 0 && Self.isRule(lines[i], columns: columns) {
+			if let dash = lines[i].firstIndex(of: "-") { lines[i].insert("\\", at: dash) }
+		}
 		lines.insert("|" + String(repeating: " --- |", count: columns), at: 1)
 		return lines.joined(separator: "\n")
 	}
 }
 
 final class TableAttachment: NoteObjectAttachment {
-	var table: NoteTable
+	var table: NoteTable { didSet { known = nil } }
+	/// The sizes last worked out: a table is laid out far more often than it changes.
+	private var known: (metrics: TableMetrics, width: CGFloat, font: UIFont)?
 
 	init(table: NoteTable) {
 		self.table = table
@@ -108,7 +120,15 @@ final class TableAttachment: NoteObjectAttachment {
 	}
 
 	override func size(forWidth width: CGFloat) -> CGSize {
-		CGSize(width: width, height: TableMetrics(table, width: width).height)
+		CGSize(width: width, height: metrics(width: width).height)
+	}
+
+	func metrics(width: CGFloat) -> TableMetrics {
+		let font = TableMetrics.font(header: false)
+		if let known, known.width == width, known.font === font { return known.metrics }
+		let metrics = TableMetrics(table, width: width)
+		known = (metrics, width, font)
+		return metrics
 	}
 }
 
@@ -145,8 +165,15 @@ struct TableMetrics {
 		}
 	}
 
+	private struct FontKey: Hashable { let header: Bool; let category: UIContentSizeCategory }
+	private static var fonts: [FontKey: UIFont] = [:]
+
 	static func font(header: Bool) -> UIFont {
-		UIFontMetrics(forTextStyle: .body).scaledFont(for: .appDMSans(size: 16, weight: header ? .semibold : .regular))
+		let key = FontKey(header: header, category: UIApplication.shared.preferredContentSizeCategory)
+		if let known = fonts[key] { return known }
+		let font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .appDMSans(size: 16, weight: header ? .semibold : .regular))
+		fonts[key] = font
+		return font
 	}
 }
 
@@ -220,7 +247,7 @@ final class TableView: NoteObjectView, UITextViewDelegate {
 
 	override func layoutSubviews() {
 		super.layoutSubviews()
-		let metrics = TableMetrics(attachment.table, width: bounds.width)
+		let metrics = attachment.metrics(width: bounds.width)
 		let gridSize = CGSize(width: metrics.columnWidth * CGFloat(attachment.table.columns), height: metrics.gridHeight)
 		scroll.frame = CGRect(x: 0, y: 0, width: min(gridSize.width, bounds.width - TableMetrics.edge), height: gridSize.height)
 		scroll.contentSize = gridSize
@@ -259,9 +286,9 @@ final class TableView: NoteObjectView, UITextViewDelegate {
 		guard let cell = textView as? TableCellView else { return }
 		guard attachment.table.rows[cell.row][cell.column] != cell.text else { return }
 		onWillEdit?("cell \(cell.row) \(cell.column)")
-		let before = TableMetrics(attachment.table, width: bounds.width).height
+		let before = attachment.metrics(width: bounds.width).height
 		attachment.table.rows[cell.row][cell.column] = cell.text
-		if TableMetrics(attachment.table, width: bounds.width).height != before { onSizeChange?() }
+		if attachment.metrics(width: bounds.width).height != before { onSizeChange?() }
 		setNeedsLayout()
 		onEdit?()
 	}

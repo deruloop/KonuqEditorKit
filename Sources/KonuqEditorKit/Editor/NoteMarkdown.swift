@@ -280,7 +280,52 @@ enum NoteMarkdown {
 
 	// MARK: - Writing
 
+	static func hasObject(_ text: NSAttributedString) -> Bool {
+		var found = false
+		text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: text.length)) { value, _, stop in
+			if value is NoteObjectAttachment { found = true; stop.pointee = true }
+		}
+		return found
+	}
+
+	/// Photos and tables have a line of their own: one that came to share a line with words or
+	/// with another gets its own back. Nil when nothing has to move, or else where the new
+	/// line breaks went in, counted in `text`.
+	static func separatingObjects(in text: NSAttributedString) -> (text: NSMutableAttributedString, breaks: [Int])? {
+		let ns = text.string as NSString
+		var breaks: Set<Int> = []
+		var objects: [(at: Int, kind: NoteParagraph)] = []
+		text.enumerateAttribute(.attachment, in: NSRange(location: 0, length: ns.length)) { value, range, _ in
+			guard let object = value as? NoteObjectAttachment else { return }
+			let after = NSMaxRange(range)
+			let count = breaks.count
+			if range.location > 0, ns.character(at: range.location - 1) != 10 { breaks.insert(range.location) }
+			if after < ns.length, ns.character(at: after) != 10 { breaks.insert(after) }
+			if breaks.count > count || breaks.contains(range.location) { objects.append((range.location, NoteParagraph(kind: object is TableAttachment ? .table : .photo))) }
+		}
+		guard !breaks.isEmpty else { return nil }
+		let out = NSMutableAttributedString(attributedString: text)
+		for (at, _) in objects {
+			let line = ns.paragraphRange(for: NSRange(location: at, length: 0))
+			let kind = text.attribute(.noteParagraph, at: NSMaxRange(line) - 1, effectiveRange: nil) as? NoteParagraph ?? .text
+			out.addAttribute(.noteParagraph, value: kind.isObject ? .text : kind, range: line)
+		}
+		for (at, kind) in objects { out.addAttribute(.noteParagraph, value: kind, range: NSRange(location: at, length: min(2, ns.length - at))) }
+		let sorted = breaks.sorted(), starts = Dictionary(objects.map { ($0.at, $0.kind) }, uniquingKeysWith: { a, _ in a })
+		for at in sorted.reversed() {
+			// The break ends the line before it: an object's, or the words'.
+			let line = ns.paragraphRange(for: NSRange(location: at - 1, length: 0))
+			let kind = text.attribute(.noteParagraph, at: NSMaxRange(line) - 1, effectiveRange: nil) as? NoteParagraph ?? .text
+			// What an object's second character was marked as is the words' again.
+			if starts[at] == nil { out.addAttribute(.noteParagraph, value: kind.isObject ? .text : kind, range: NSRange(location: at, length: 1)) }
+			out.insert(NSAttributedString(string: "\n", attributes: [.noteParagraph: starts[at - 1] ?? (kind.isObject ? .text : kind)]), at: at)
+		}
+		NoteStyler.style(out, in: NSRange(location: 0, length: out.length))
+		return (out, sorted)
+	}
+
 	static func markdown(from text: NSAttributedString) -> String {
+		let text = separatingObjects(in: text)?.text ?? text
 		var lines: [String] = []
 		let ns = text.string as NSString
 		var location = 0

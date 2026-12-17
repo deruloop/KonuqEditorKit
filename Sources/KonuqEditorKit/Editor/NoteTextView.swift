@@ -63,6 +63,8 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 	private let gripPan = UIPanGestureRecognizer()
 	private let objectTap = UITapGestureRecognizer()
 	private let anyTouch = PassiveTouch()
+	private let taps = NoteTaps()
+	var caretBeforeTap: NSRange?
 	private var resizing: (photo: PhotoAttachment, start: CGFloat, rate: CGFloat, view: PhotoView)?
 	var isLoading = false
 	private var lastCaret = 0
@@ -95,6 +97,9 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		anyTouch.addTarget(self, action: #selector(handleAnyTouch))
 		anyTouch.delegate = self
 		addGestureRecognizer(anyTouch)
+		taps.accepts = { [weak self] point in self.map { $0.target(at: point) == nil && !$0.isOnSomething(point) } ?? false }
+		taps.onStep = { [weak self] in self?.take($0) }
+		addGestureRecognizer(taps)
 		addInteraction(UIDropInteraction(delegate: self))
 		registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (note: NoteTextView, _) in note.restyle() }
 		for name in [UITextView.textDidBeginEditingNotification, UITextView.textDidEndEditingNotification] {
@@ -239,6 +244,22 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 	/// Without `registersUndo` the one who asks has a step of undo of its own. (The undo
 	/// manager's own switch is no help: the system turns it on again when it clears the history.)
 	func replace(_ range: NSRange, with text: NSAttributedString, caret: NSRange, registersUndo: Bool = true) {
+		var range = range, text = text, caret = caret
+		// Words that would land on a photo's or a table's line get one of their own.
+		let head = NSRange(location: paragraphStart(range.location), length: range.location - paragraphStart(range.location))
+		let end = NSMaxRange(range) < string.length ? NSMaxRange(paragraphRange(at: NSMaxRange(range))) : string.length
+		let tail = NSRange(location: NSMaxRange(range), length: end - NSMaxRange(range))
+		let hasObject = attachment(in: head) != nil || attachment(in: tail) != nil || NoteMarkdown.hasObject(text)
+		if hasObject {
+			let lines = NSMutableAttributedString(attributedString: textStorage.attributedSubstring(from: head))
+			lines.append(text)
+			lines.append(textStorage.attributedSubstring(from: tail))
+			if let (separated, breaks) = NoteMarkdown.separatingObjects(in: lines) {
+				range = NSUnionRange(head, NSUnionRange(range, tail))
+				text = separated
+				caret.location += breaks.filter { $0 < caret.location - head.location }.count
+			}
+		}
 		let old = textStorage.attributedSubstring(from: range)
 		let oldSelection = selectedRange
 		if registersUndo { undoManager?.registerUndo(withTarget: self) { $0.replace(NSRange(location: range.location, length: text.length), with: old, caret: oldSelection) } }
@@ -249,6 +270,16 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		// A block moved away or put back may leave another list behind it.
 		NoteStyler.renumber(textStorage, around: min(range.location + text.length, textStorage.length - 1))
 		didEdit(around: range.location)
+	}
+
+	private func paragraphStart(_ location: Int) -> Int { location < string.length ? paragraphRange(at: location).location : string.length }
+
+	/// The system's own typing can also join words to a photo or a table.
+	private func separateObjects() {
+		guard markedTextRange == nil, textStorage.length > 0 else { return }
+		let here = paragraphRange(at: selectedRange.location)
+		guard here.length > 2, attachment(in: here) != nil, NoteMarkdown.separatingObjects(in: textStorage.attributedSubstring(from: here)) != nil else { return }
+		replace(here, with: textStorage.attributedSubstring(from: here), caret: selectedRange)
 	}
 
 	/// An object is about to change: what it holds now is the step undo goes back to.
@@ -288,6 +319,7 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 	}
 
 	private func didEdit(around location: Int) {
+		heightChanges = min(heightChanges, 1)
 		NoteStyler.renumber(textStorage, around: location)
 		burst = nil
 		hovered = nil
@@ -340,6 +372,17 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 			   textStorage.attribute(.noteLink, at: caret.location, effectiveRange: nil) as? String == link { flags[.noteLink] = link }
 		}
 		typingAttributes = look(paragraph, flags)
+	}
+
+	/// A touch that moves the caret makes the system forget the look of the next character,
+	/// right after it says that the caret moved.
+	private func restoreTypingAttributes() {
+		if typingAttributes[.noteParagraph] == nil { refreshTypingAttributes() }
+	}
+
+	override func insertText(_ text: String) {
+		restoreTypingAttributes()
+		super.insertText(text)
 	}
 
 	private func look(_ paragraph: NoteParagraph, _ flags: [NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any] {
@@ -470,8 +513,13 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 				setParagraphs([(paragraphRange, paragraph.level > 0 ? NoteParagraph(kind: paragraph.kind, level: paragraph.level - 1) : .text)])
 				return false
 			}
-			guard case .checkbox(true) = paragraph.kind else { return true }
-			return split(range, paragraphRange, next: NoteParagraph(kind: .checkbox(false), level: paragraph.level))
+			// A new row is one still to do, above as well as below.
+			let new = paragraph.kind == .checkbox(true) ? NoteParagraph(kind: .checkbox(false), level: paragraph.level) : paragraph
+			if range.length == 0, range.location == paragraphRange.location {
+				replace(range, with: attributed("\n", new), caret: NSRange(location: range.location + 1, length: 0))
+				return false
+			}
+			return split(range, paragraphRange, next: new)
 		case .heading:
 			if range.location == paragraphRange.location, !isEmpty {
 				replace(range, with: attributed("\n", .text), caret: NSRange(location: range.location + 1, length: 0))
@@ -481,7 +529,7 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		default:
 			// ```swift and Return: a code block in that language.
 			let line = string.substring(with: content)
-			guard range.length == 0, range.location == NSMaxRange(content), let language = Self.fence(line) else { return true }
+			guard range.length == 0, range.location == NSMaxRange(content), let language = Self.fence(line) else { return split(range, paragraphRange, next: paragraph) }
 			replace(paragraphRange, with: attributed("\n", NoteParagraph(kind: .code, language: language)), caret: NSRange(location: paragraphRange.location, length: 0))
 			return false
 		}
@@ -494,7 +542,9 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		return language.allSatisfy { $0.isLetter || $0.isNumber || "+#-".contains($0) } ? String(language) : nil
 	}
 
-	/// Return where the new paragraph is not what the current one is.
+	/// Return: two paragraphs out of one. The system is never left to do it. It gives the new
+	/// line break the look of the next character, which it forgets when a touch moves the caret,
+	/// and the line break is what says whether its line is a checkbox.
 	private func split(_ range: NSRange, _ paragraphRange: NSRange, next: NoteParagraph) -> Bool {
 		let tail = NSMutableAttributedString(attributedString: textStorage.attributedSubstring(from: NSRange(location: NSMaxRange(range), length: NSMaxRange(paragraphRange) - NSMaxRange(range))))
 		tail.addAttribute(.noteParagraph, value: next, range: NSRange(location: 0, length: tail.length))
@@ -574,7 +624,7 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 			textStorage.append(attributed("\n", paragraph(at: textStorage.length)))
 			selectedRange = caret
 		}
-		if markedTextRange == nil, undoManager?.isUndoing != true, undoManager?.isRedoing != true { closeInlineMarkdown() }
+		if markedTextRange == nil, undoManager?.isUndoing != true, undoManager?.isRedoing != true { separateObjects(); closeInlineMarkdown() }
 		didEdit(around: selectedRange.location)
 	}
 
@@ -634,6 +684,11 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 			return
 		}
 		refreshTypingAttributes()
+		DispatchQueue.main.async { [weak self] in
+			guard let self, typingAttributes[.noteParagraph] == nil else { return }
+			refreshTypingAttributes()
+			bar.refresh()
+		}
 		updateObjectSelection()
 		// The caret walked into a table: carry on inside it.
 		if selectedRange.length == 0, isFirstResponder, paragraph(at: selectedRange.location).kind == .table, let table = object(in: paragraphRange(at: selectedRange.location))?.view as? TableView {
@@ -952,6 +1007,12 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		// scrolled.
 		let height = (textLayoutManager?.usageBoundsForTextContainer.height ?? 0) + inset.top + inset.bottom
 		if contentSize.height < height - 1 { contentSize.height = height }
+		// With its end on screen the note's height is no longer a guess. A guess that was too
+		// large would leave an empty screen after the last line.
+		if contentSize.height > height + 1, height > bounds.height, let manager = textLayoutManager,
+		   let end = manager.textViewportLayoutController.viewportRange?.endLocation, end.compare(manager.documentRange.endLocation) == .orderedSame {
+			contentSize.height = height
+		}
 		placeObjects()
 		updateChrome()
 		if menu != nil { placeMenu() }
@@ -959,6 +1020,48 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		if abs(visible - visibleHeight) > 1 { scrollTarget = nil }
 		if visible < visibleHeight - 1 { keepCaretInView() }
 		visibleHeight = visible
+	}
+
+	/// How often the height changed since the last edit or turn of the run loop.
+	private var heightChanges = 0
+	private var isLayoutStuck: Bool { heightChanges > 40 }
+
+	/// The text system guesses the height of what it has not laid out. At the end of a note a
+	/// guess can move the scroll position, which changes the guess, which moves it again: back
+	/// and forth, or further down every time, and the app never leaves that layout. When it
+	/// goes on for too long the guesses are replaced by real heights.
+	override var contentSize: CGSize {
+		get { super.contentSize }
+		set {
+			guard newValue != super.contentSize else { return }
+			if heightChanges == 0 { DispatchQueue.main.async { [weak self] in self?.settleHeight() } }
+			heightChanges += 1
+			if heightChanges == 20 { layOutEverything() }
+			if !isLayoutStuck { super.contentSize = newValue }
+		}
+	}
+
+	override var contentOffset: CGPoint {
+		get { super.contentOffset }
+		set { if !isLayoutStuck { super.contentOffset = newValue } }
+	}
+
+	private func layOutEverything() {
+		guard let manager = textLayoutManager else { return }
+		manager.invalidateLayout(for: manager.documentRange)
+		manager.ensureLayout(for: manager.documentRange)
+	}
+
+	private func settleHeight() {
+		let wasStuck = isLayoutStuck
+		heightChanges = 0
+		guard wasStuck, let manager = textLayoutManager else { return }
+		layOutEverything()
+		super.contentSize.height = manager.usageBoundsForTextContainer.height + textContainerInset.top + textContainerInset.bottom
+		let end = max(contentSize.height + adjustedContentInset.bottom - bounds.height, -adjustedContentInset.top)
+		if contentOffset.y > end, !isDragging { contentOffset.y = end }
+		setNeedsLayout()
+		if isFirstResponder, let caret = selectedTextRange?.end { reveal(caretRect(for: caret), animated: false) }
 	}
 
 	/// The keyboard came up, or grew a bar: the line being written must not end under it.
@@ -1042,7 +1145,20 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 			return true
 		}
 		for (id, entry) in objectViews where !visible.contains(id) { entry.view.isHidden = true }
+		dropDistantViews()
 		for label in codeLabels.dropFirst(labels) { label.isHidden = true }
+	}
+
+	/// A note can hold hundreds of photos and tables. The views of the ones scrolled far away
+	/// are made again when they come back.
+	private func dropDistantViews() {
+		guard objectViews.count > 60, drag == nil else { return }
+		let middle = bounds.midY
+		let hidden = objectViews.filter { $0.value.view.isHidden && !$0.value.view.isInSelection && $0.value.view.focusedField == nil }
+		for (id, entry) in hidden.sorted(by: { abs($0.value.view.frame.midY - middle) > abs($1.value.view.frame.midY - middle) }).prefix(objectViews.count - 30) {
+			entry.view.removeFromSuperview()
+			objectViews[id] = nil
+		}
 	}
 
 	/// One name per code block on screen, used again for the next ones that scroll in.
@@ -1116,6 +1232,7 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 	func relayout(_ attachment: NoteObjectAttachment) {
 		guard let location = location(of: attachment) else { return }
 		textStorage.edited(.editedAttributes, range: NSRange(location: location, length: 1), changeInLength: 0)
+		heightChanges = min(heightChanges, 1)
 		setNeedsLayout()
 		layoutIfNeeded()
 	}
@@ -1200,9 +1317,14 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		leaveBlocks()
 	}
 
+	/// A photo, a table or the language of a code block.
+	private func isOnSomething(_ point: CGPoint) -> Bool {
+		codeLabels.contains { !$0.isHidden && $0.frame.contains(point) } || objectViews.values.contains { !$0.view.isHidden && $0.view.point(inside: convert(point, to: $0.view), with: nil) }
+	}
+
 	override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
 		// The text view is also the delegate of the hold on a photo, which it would refuse.
-		if recognizer === anyTouch || recognizer.view !== self { return true }
+		if recognizer === anyTouch || recognizer === taps || recognizer.view !== self { return true }
 		let point = recognizer.location(in: self)
 		// The text's own taps and presses stay out of photos and tables; scrolling does not.
 		if !(recognizer is UIPanGestureRecognizer), recognizer !== objectTap, codeLabels.contains(where: { !$0.isHidden && $0.frame.contains(point) }) { return false }

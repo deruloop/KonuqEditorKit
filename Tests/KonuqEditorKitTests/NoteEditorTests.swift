@@ -419,6 +419,71 @@ final class NoteEditorTests: XCTestCase {
 		XCTAssertEqual(carousel.front, 5)
 	}
 
+	/// Words joined to a photo's line would not be saved, or the photo would not.
+	func testPhotosKeepALineOfTheirOwn() {
+		let note = "one\n![](/a.jpg)\ntwo"
+		func check(_ from: Int, _ to: Int, _ text: String, _ expected: String, line: UInt = #line) {
+			view.load(note)
+			_ = view.becomeFirstResponder()
+			view.selectedRange = NSRange(location: from, length: to - from)
+			text.isEmpty ? view.deleteBackward() : type(text)
+			XCTAssertEqual(view.markdown, expected, line: line)
+			let saved = view.markdown
+			view.load(saved)
+			XCTAssertEqual(view.markdown, saved, line: line)
+		}
+		// "one", its line break, the photo, its line break, "two".
+		check(0, 4, "x", "x\n![](/a.jpg)\ntwo")
+		check(1, 4, "x", "ox\n![](/a.jpg)\ntwo")
+		check(1, 4, "", "o\n![](/a.jpg)\ntwo")
+		check(0, 4, "", "![](/a.jpg)\ntwo")
+		check(5, 7, "x", "one\n![](/a.jpg)\nxwo")
+		check(5, 7, "", "one\n![](/a.jpg)\nwo")
+		check(1, 7, "x", "oxwo")
+		check(4, 5, "x", "one\nx\ntwo")
+		view.load(note)
+		view.insertMarkdown("# T\nend", in: NSRange(location: 5, length: 0))
+		XCTAssertEqual(view.markdown, "one\n![](/a.jpg)\n# T\nend\ntwo")
+		view.load(note)
+		view.insertMarkdown("word", in: NSRange(location: 0, length: 4))
+		XCTAssertEqual(view.markdown, "word\n![](/a.jpg)\ntwo")
+		// However it came about, saving loses nothing.
+		let odd = NSMutableAttributedString(attributedString: NoteMarkdown.attributed(from: "# ab"))
+		odd.insert(NoteMarkdown.object(PhotoAttachment(items: [.init(reference: "/p.jpg")])), at: 1)
+		odd.insert(NoteMarkdown.object(TableAttachment(table: .init(rows: [["h"], ["c"]]))), at: 2)
+		XCTAssertEqual(NoteMarkdown.markdown(from: odd), "# a\n![](/p.jpg)\n| h |\n| --- |\n| c |\n# b")
+	}
+
+	/// A touch makes the system forget what the next character looks like: the line decides.
+	func testReturnAsksTheLineNotTheTypingLook() {
+		let lines: [(String, below: String, above: String)] = [
+			("- [ ] one", "- [ ] one\n- [ ] ", "- [ ] \n- [ ] one"), ("- [x] one", "- [x] one\n- [ ] ", "- [ ] \n- [x] one"),
+			("- one", "- one\n- ", "- \n- one"), ("1. one", "1. one\n2. ", "1. \n2. one"), ("> one", "> one\n> ", "> \n> one"),
+			("one", "one\n", "\none"), ("# one", "# one\n", "\n# one"), ("- a\n    - [ ] one", "- a\n    - [ ] one\n    - [ ] ", "- a\n    - [ ] \n    - [ ] one")
+		]
+		for (line, below, above) in lines {
+			for (start, expected) in [(false, below), (true, above)] {
+				view.load(line)
+				let end = view.textStorage.length - 1
+				view.selectedRange = NSRange(location: start ? end - 3 : end, length: 0)
+				for look in [[:], [.noteParagraph: NoteParagraph(kind: .quote)]] as [[NSAttributedString.Key: Any]] {
+					view.typingAttributes = look
+					if view.textView(view, shouldChangeTextIn: view.selectedRange, replacementText: "\n") { view.insertText("\n") }
+					XCTAssertEqual(view.markdown, expected, line)
+					view.load(line)
+					view.selectedRange = NSRange(location: start ? end - 3 : end, length: 0)
+				}
+			}
+		}
+	}
+
+	func testTwoTablesInARowStayTwo() {
+		let note = "| a | b |\n| --- | --- |\n| 1 | 2 |\n| c |\n| --- |\n| \\-- |\n| d |\n| --- |"
+		view.load(note)
+		XCTAssertEqual(view.markdown, note)
+		XCTAssertEqual(NotePart.parts(of: note).map(\.kind), [.table([["a", "b"], ["1", "2"]]), .table([["c"], ["--"]]), .table([["d"]])])
+	}
+
 	// MARK: Undo inside objects
 
 	func testTableTypingIsInTheNotesUndo() throws {
