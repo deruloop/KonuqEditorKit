@@ -340,6 +340,10 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 			if page.frame != frame { page.frame = frame }
 			if page.imageHeight != metrics.image.height { page.imageHeight = metrics.image.height }
 			page.showPicture(near.contains(index) ? pixels : nil)
+			if abs(index - first) > 20, !near.contains(index), !page.caption.isFirstResponder {
+				page.removeFromSuperview()
+				pages[index] = nil
+			}
 		}
 	}
 

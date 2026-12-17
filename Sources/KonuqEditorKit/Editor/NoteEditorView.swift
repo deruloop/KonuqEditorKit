@@ -71,9 +71,10 @@ final class NoteGutterView: UIView {
 		plus.frame = grip.frame.offsetBy(dx: -side, dy: 0)
 	}
 
-	/// A finger is wider than the grip.
+	/// A finger is wider than the grip, but the first letter of the line is the text's.
 	override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
 		var area = bounds.insetBy(dx: showsPlus ? 0 : -8, dy: showsPlus ? 0 : -8)
+		if !showsPlus { area.size.width = bounds.width - 4 - area.minX }
 		if leavesEdge { area.size.width = bounds.width - 9 - area.minX }
 		return !isHidden && area.contains(point)
 	}

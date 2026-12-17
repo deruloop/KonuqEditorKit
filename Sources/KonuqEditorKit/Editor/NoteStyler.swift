@@ -93,6 +93,8 @@ enum NoteStyler {
 				if value is NoteObjectAttachment { hasObject = true; stop.pointee = true }
 			}
 			if !hasObject { paragraph = .text }
+		} else if range.length <= 2, ns.character(at: range.location) == 0xFFFC, let object = text.attribute(.attachment, at: range.location, effectiveRange: nil) as? NoteObjectAttachment {
+			paragraph = NoteParagraph(kind: object is TableAttachment ? .table : .photo)
 		}
 		if paragraph.kind == .divider, range.length > 1 { paragraph = .text }
 

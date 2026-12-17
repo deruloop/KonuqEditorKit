@@ -53,6 +53,147 @@ final class PrototypeUITests: XCTestCase {
 		XCTAssertEqual(saved(), "# Trip\nFirst **day** here\n- milk\n- bread\n- [ ] call\n- [ ] ")
 	}
 
+	/// A caret put on a line by hand knows what the line is, just like one that typed it.
+	func test_returnOnALineReachedByTouch() {
+		continueAfterFailure = true
+		for (typed, expected) in [
+			("[] one\nlast", "- [ ] one\n- [ ] last\n- [ ] new"),
+			("- one\nlast", "- one\n- last\n- new"),
+			("1. one\nlast", "1. one\n2. last\n3. new"),
+			("> one\nlast", "> one\n> last\n> new"),
+			("one\nlast", "one\nlast\nnew"),
+			("[] one\n\nlast", "- [ ] one\nlast\nnew"),
+			("one\nlast **bold**", "one\nlast **bold**\nnew")
+		] {
+			launch("--empty")
+			text.tap()
+			text.typeText(typed)
+			// Up to the first line and back to the end of the last one, by touch.
+			let origin = text.coordinate(withNormalizedOffset: .zero)
+			let caret = app.buttons["note.bar.style"]
+			XCTAssertTrue(caret.waitForExistence(timeout: 5))
+			origin.withOffset(CGVector(dx: 300, dy: 30)).tap()
+			usleep(900_000)
+			origin.withOffset(CGVector(dx: 300, dy: 62)).tap()
+			usleep(900_000)
+			shot("block-return-\(typed.prefix(3))")
+			app.typeText("\nnew")
+			XCTAssertEqual(saved(), expected, typed)
+		}
+	}
+
+	func test_returnAtTheStartOfALineReachedByTouch() {
+		continueAfterFailure = true
+		for (typed, expected) in [
+			("[] one\nlast", "- [ ] new\n- [ ] one\n- [ ] last"),
+			("[x] one", "- [ ] new\n- [x] one"),
+			("- one\nlast", "- new\n- one\n- last"),
+			("1. one\nlast", "1. new\n2. one\n3. last"),
+			("> one", "> new\n> one"),
+			("# one", "new\n# one")
+		] {
+			launch("--empty")
+			text.tap()
+			text.typeText(typed)
+			let origin = text.coordinate(withNormalizedOffset: .zero)
+			origin.withOffset(CGVector(dx: 300, dy: 200)).tap()
+			usleep(900_000)
+			// The first letter's left half.
+			origin.withOffset(CGVector(dx: typed.hasPrefix("#") ? 30 : typed.hasPrefix(">") ? 36 : 52, dy: 30)).tap()
+			usleep(900_000)
+			shot("block-start-\(typed.prefix(3))")
+			app.typeText("\n")
+			app.typeKey(.upArrow, modifierFlags: [])
+			app.typeText("new")
+			XCTAssertEqual(saved(), expected, typed)
+		}
+	}
+
+	/// Taps one after the other, faster than the test could ask for them one by one.
+	private func tapFast(_ points: [CGPoint], every interval: Double) {
+		typealias Make = @convention(c) (AnyObject, Selector, CGPoint, Double) -> Unmanaged<AnyObject>
+		typealias Lift = @convention(c) (AnyObject, Selector, Double) -> Void
+		typealias Record = @convention(c) (AnyObject, Selector, NSString, Int) -> Unmanaged<AnyObject>
+		typealias Send = @convention(c) (AnyObject, Selector, UnsafeMutablePointer<NSError?>?) -> Bool
+		func call<T>(_ object: AnyObject, _ name: String, as type: T.Type) -> T { unsafeBitCast(object.method(for: Selector((name))), to: type) }
+		func new(_ name: String) -> AnyObject { (NSClassFromString(name) as AnyObject).perform(Selector(("alloc")))!.takeUnretainedValue() }
+		let blank = new("XCSynthesizedEventRecord")
+		let record = call(blank, "initWithName:interfaceOrientation:", as: Record.self)(blank, Selector(("initWithName:interfaceOrientation:")), "taps", 1).takeUnretainedValue()
+		for (index, point) in points.enumerated() {
+			let raw = new("XCPointerEventPath"), start = Double(index) * interval
+			let path = call(raw, "initForTouchAtPoint:offset:", as: Make.self)(raw, Selector(("initForTouchAtPoint:offset:")), point, start).takeUnretainedValue()
+			call(path, "liftUpAtOffset:", as: Lift.self)(path, Selector(("liftUpAtOffset:")), start + 0.05)
+			_ = record.perform(Selector(("addPointerEventPath:")), with: path)
+		}
+		var error: NSError?
+		XCTAssertTrue(call(record, "synthesizeWithError:", as: Send.self)(record, Selector(("synthesizeWithError:")), &error), "\(error as Any)")
+	}
+
+	/// The system takes a touch near the caret for a drag of the caret, and puts it back.
+	func test_tapOnTheLineNextToTheCaret() {
+		continueAfterFailure = true
+		launch("--empty")
+		text.tap()
+		text.typeText("one\nlast")
+		let origin = text.coordinate(withNormalizedOffset: .zero)
+		for x in [47, 52, 60, 70, 80] {
+			origin.withOffset(CGVector(dx: 300, dy: 62)).tap()
+			usleep(1_500_000)
+			origin.withOffset(CGVector(dx: x, dy: 28)).tap()
+			usleep(700_000)
+			app.typeText("X")
+			let value = text.value as? String ?? ""
+			XCTAssertTrue(["oneX\nlast\n", "Xone\nlast\n"].contains(value), "at \(x): \(value)")
+			app.typeText(XCUIKeyboardKey.delete.rawValue)
+		}
+	}
+
+	/// Two taps on two lines are two taps, however fast. On the same word they select it.
+	func test_fastTapsOnDifferentLines() {
+		continueAfterFailure = true
+		for (interval, lines) in [(0.14, [0, 1]), (0.25, [0, 1]), (0.25, [2, 1]), (0.2, [0, 1, 2]), (0.2, [3, 2, 1, 2]), (0.18, [1, 1]), (0.2, [0, 1, 1])] {
+			launch("--empty")
+			text.tap()
+			text.typeText("[] home\nriver\ntable\ngreen")
+			usleep(500_000)
+			let top = text.frame.origin
+			tapFast(lines.map { CGPoint(x: top.x + 70, y: top.y + 30 + CGFloat($0) * 30) }, every: interval)
+			usleep(900_000)
+			app.typeText("X")
+			var words = ["home", "river", "table", "green"]
+			let value = saved()
+			if lines.suffix(2) == [1, 1] { words[1] = "X"; XCTAssertEqual(value, words.map { "- [ ] " + $0 }.joined(separator: "\n"), "twice on a word") } else {
+				let hit = value.components(separatedBy: "\n").firstIndex { $0.contains("X") }
+				XCTAssertEqual(hit, lines.last, "\(lines) every \(interval): \(value)")
+				XCTAssertEqual(value.replacingOccurrences(of: "X", with: ""), words.map { "- [ ] " + $0 }.joined(separator: "\n"))
+			}
+		}
+	}
+
+	/// What is typed after a link or under a bold line is plain, also when a touch put the caret there.
+	func test_typingOnALineReachedByTouch() {
+		continueAfterFailure = true
+		for (typed, expected) in [
+			("[site](https://a.it)", "[site](https://a.it) more"),
+			("one **bold**", "one **bold more**"),
+			("**bold**\nlast", "**bold**\nlast more"),
+			("# Title\nlast", "# Title\nlast more")
+		] {
+			launch("--empty")
+			text.tap()
+			text.typeText(typed)
+			let origin = text.coordinate(withNormalizedOffset: .zero)
+			origin.withOffset(CGVector(dx: 300, dy: 300)).tap()
+			usleep(900_000)
+			origin.withOffset(CGVector(dx: 30, dy: 30)).tap()
+			usleep(900_000)
+			origin.withOffset(CGVector(dx: 300, dy: typed.contains("\n") ? (typed.hasPrefix("#") ? 78 : 62) : 30)).tap()
+			usleep(900_000)
+			app.typeText(" more")
+			XCTAssertEqual(saved(), expected, typed)
+		}
+	}
+
 	func test_undoTakesBackTypingAndStructureInOrder() {
 		launch("--empty")
 		text.tap()
