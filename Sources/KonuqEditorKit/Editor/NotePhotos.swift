@@ -15,9 +15,11 @@ final class PhotoAttachment: NoteObjectAttachment {
 	static let minimumFraction: CGFloat = 0.25
 	static let snaps: [CGFloat] = [0.25, 1 / 3, 0.5, 2 / 3, 0.75, 1]
 
-	var items: [Item]
+	var items: [Item] { didSet { known = nil } }
 	/// Width of what is seen first, as a part of the text's width.
-	var fraction: CGFloat
+	var fraction: CGFloat { didSet { known = nil } }
+	/// The sizes last worked out. They are asked for many times in every frame of a swipe.
+	private var known: (metrics: PhotoMetrics, width: CGFloat, font: UIFont, until: CFTimeInterval)?
 
 	init(items: [Item], fraction: CGFloat = 1) {
 		self.items = items
@@ -33,7 +35,14 @@ final class PhotoAttachment: NoteObjectAttachment {
 	}
 
 	/// For the width of the object itself.
-	func metrics(width: CGFloat) -> PhotoMetrics { PhotoMetrics(items, width: width, fraction: items.count > 1 ? fraction : 1) }
+	func metrics(width: CGFloat) -> PhotoMetrics {
+		let now = CACurrentMediaTime(), font = PhotoMetrics.captionFont
+		if let known, known.width == width, known.font === font, known.until > now { return known.metrics }
+		let metrics = PhotoMetrics(items, width: width, fraction: items.count > 1 ? fraction : 1)
+		// A photo that is not here yet may still come, with a shape of its own.
+		known = (metrics, width, font, metrics.isSizeKnown ? .infinity : now + 2)
+		return metrics
+	}
 
 	override func makeView() -> NoteObjectView { PhotoView(self) }
 
@@ -68,6 +77,7 @@ struct PhotoMetrics {
 	let image: CGSize
 	let caption: CGFloat
 	let dots: CGFloat
+	let isSizeKnown: Bool
 
 	var height: CGFloat { image.height + caption + dots }
 	var step: CGFloat { page + Self.gap }
@@ -82,14 +92,17 @@ struct PhotoMetrics {
 		let content = CGFloat(items.count) * (page + Self.gap) - Self.gap
 		// A point or two is rounding.
 		scroll = content > width + 2 ? content - width : 0
-		let size = items.first.flatMap { NotePicture.size(of: $0.reference) } ?? CGSize(width: 3, height: 2)
+		let known = items.first.flatMap { NotePicture.size(of: $0.reference) }
+		isSizeKnown = known != nil
+		let size = known ?? CGSize(width: 3, height: 2)
+		let font = Self.captionFont
 		let aspect = min(max(size.height / max(size.width, 1), 0.3), items.count > 1 ? 1.25 : 1.6)
 		image = CGSize(width: page, height: (page * aspect).rounded())
 		caption = items.map { item -> CGFloat in
 			guard !item.caption.isEmpty else { return Self.minimumCaption }
 			let text = (item.caption as NSString).boundingRect(
 				with: CGSize(width: page - Self.captionInset.left - Self.captionInset.right, height: .greatestFiniteMagnitude),
-				options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: Self.captionFont], context: nil
+				options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font], context: nil
 			)
 			return max((text.height + Self.captionInset.top + Self.captionInset.bottom).rounded(.up), Self.minimumCaption)
 		}.max() ?? Self.minimumCaption
@@ -104,19 +117,32 @@ struct PhotoMetrics {
 		return scroll > 0 ? stops + [scroll] : [0]
 	}
 
+	private static var fonts: [UIContentSizeCategory: UIFont] = [:]
 	static var captionFont: UIFont {
-		let font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .appDMSans(size: 14))
-		return font.fontDescriptor.withSymbolicTraits(.traitItalic).map { UIFont(descriptor: $0, size: font.pointSize) } ?? font
+		let category = UIApplication.shared.preferredContentSizeCategory
+		if let known = fonts[category] { return known }
+		let scaled = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .appDMSans(size: 14))
+		let font = scaled.fontDescriptor.withSymbolicTraits(.traitItalic).map { UIFont(descriptor: $0, size: scaled.pointSize) } ?? scaled
+		fonts[category] = font
+		return font
 	}
 }
 
-/// Reads sizes and pictures of references, each once. A video has the picture of its start.
+/// Reads sizes and pictures of references. A video has the picture of its start.
 enum NotePicture {
 	private static var sizes: [String: CGSize] = [:]
 	private static let cache: NSCache<NSString, UIImage> = {
 		let cache = NSCache<NSString, UIImage>()
-		cache.countLimit = 80
+		// In bytes: about twenty photos as wide as a phone.
+		cache.totalCostLimit = 160 << 20
 		return cache
+	}()
+	/// A few at a time: ten large photos decoded together leave nothing for the scrolling.
+	private static let queue: OperationQueue = {
+		let queue = OperationQueue()
+		queue.maxConcurrentOperationCount = 3
+		queue.qualityOfService = .userInitiated
+		return queue
 	}()
 
 	private static func asset(_ reference: String) -> PHAsset? {
@@ -150,36 +176,67 @@ enum NotePicture {
 		return CGSize(width: abs(size.width), height: abs(size.height))
 	}
 
-	static func load(_ reference: String, maxPixels: CGFloat = 1600, _ done: @escaping (UIImage?) -> Void) {
-		if let cached = cache.object(forKey: reference as NSString) { done(cached); return }
+	/// A picture on its way. Cancelled, it never arrives.
+	final class Request {
+		fileprivate var operation: Operation?
+		fileprivate var library: PHImageRequestID?
+		fileprivate(set) var isCancelled = false
+
+		func cancel() {
+			isCancelled = true
+			operation?.cancel()
+			if let library { PHImageManager.default().cancelImageRequest(library) }
+		}
+	}
+
+	/// `done` runs on the main thread, right away for a picture that is at hand.
+	@discardableResult
+	static func load(_ reference: String, maxPixels: CGFloat = 1600, _ done: @escaping (UIImage?) -> Void) -> Request? {
+		let key = "\(Int(maxPixels)) \(reference)" as NSString
+		if let cached = cache.object(forKey: key) { done(cached); return nil }
+		let request = Request()
 		func finish(_ image: UIImage?) {
 			DispatchQueue.main.async {
-				if let image { cache.setObject(image, forKey: reference as NSString) }
-				done(image)
+				if let image { cache.setObject(image, forKey: key, cost: image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0) }
+				if !request.isCancelled { done(image) }
 			}
 		}
-		if let asset = asset(reference) {
-			let options = PHImageRequestOptions()
-			options.isNetworkAccessAllowed = true
-			options.deliveryMode = .highQualityFormat
-			PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: maxPixels, height: maxPixels), contentMode: .aspectFit, options: options) { image, _ in finish(image) }
-			return
-		}
-		guard let url = MediaReferenceResolver.localFileURL(from: reference) else { done(nil); return }
-		DispatchQueue.global(qos: .userInitiated).async {
+		let operation = BlockOperation()
+		operation.addExecutionBlock { [unowned operation] in
+			guard !operation.isCancelled else { return }
+			if let asset = asset(reference) {
+				let options = PHImageRequestOptions()
+				options.isNetworkAccessAllowed = true
+				options.deliveryMode = .highQualityFormat
+				let id = PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: maxPixels, height: maxPixels), contentMode: .aspectFit, options: options) { image, _ in finish(image) }
+				DispatchQueue.main.async { request.library = id; if request.isCancelled { request.cancel() } }
+				return
+			}
+			guard let url = MediaReferenceResolver.localFileURL(from: reference) else { finish(nil); return }
 			if MediaReferenceResolver.isVideo(reference) {
 				let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
 				generator.appliesPreferredTrackTransform = true
 				generator.maximumSize = CGSize(width: maxPixels, height: maxPixels)
 				finish((try? generator.copyCGImage(at: .zero, actualTime: nil)).map { UIImage(cgImage: $0) })
-				return
+			} else {
+				finish(thumbnail(url, maxPixels: maxPixels).map { UIImage(cgImage: $0) })
 			}
-			let options = [
-				kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-				kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: maxPixels
-			] as CFDictionary
-			finish(CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }.map { UIImage(cgImage: $0) })
 		}
+		request.operation = operation
+		queue.addOperation(operation)
+		return request
+	}
+
+	/// Reads a picture at the size it is needed, without opening all of it first. Any thread.
+	static func thumbnail(_ source: CGImageSource, maxPixels: CGFloat) -> CGImage? {
+		CGImageSourceCreateThumbnailAtIndex(source, 0, [
+			kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+			kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: maxPixels
+		] as CFDictionary)
+	}
+
+	static func thumbnail(_ url: URL, maxPixels: CGFloat) -> CGImage? {
+		CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { thumbnail($0, maxPixels: maxPixels) }
 	}
 
 	static func player(_ reference: String, _ done: @escaping (AVPlayer?) -> Void) {
@@ -209,7 +266,10 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 	var pressed: Int?
 
 	private let pager = UIScrollView()
-	private var pages: [PhotoPage] = []
+	/// Made when they come near: a page is a text field and a few views, and a note can hold
+	/// a hundred photos.
+	private var pages: [PhotoPage?] = []
+	private var references: [String] = []
 	private let dots = UIPageControl()
 	private let addButton = PhotoPage.roundButton("plus", "Add photos", "note.photo.add")
 	private let grip = UIView()
@@ -244,25 +304,51 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 	required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
 	private func rebuild() {
-		pages.forEach { $0.removeFromSuperview() }
-		pages = attachment.items.enumerated().map { index, item in
-			let page = PhotoPage(item)
-			page.caption.delegate = self
-			page.caption.tag = index
-			page.caption.history = { [weak self] in self?.history }
-			page.caption.inputAccessoryView = accessory
-			page.caption.onEscape = { [weak self] in self?.onSelect?() }
-			page.removeButton.addAction(UIAction { [weak self] _ in self?.remove(index) }, for: .touchUpInside)
-			page.onOpen = { [weak self] in self?.onOpen?(index) }
-			pager.addSubview(page)
-			return page
-		}
+		pages.forEach { $0?.removeFromSuperview() }
+		references = attachment.items.map(\.reference)
+		pages = Array(repeating: nil, count: references.count)
 		setNeedsLayout()
 	}
 
+	private func makePage(_ index: Int) -> PhotoPage {
+		let page = PhotoPage(attachment.items[index])
+		page.caption.delegate = self
+		page.caption.tag = index
+		page.caption.history = { [weak self] in self?.history }
+		page.caption.inputAccessoryView = accessory
+		page.caption.onEscape = { [weak self] in self?.onSelect?() }
+		page.removeButton.addAction(UIAction { [weak self] _ in self?.remove(index) }, for: .touchUpInside)
+		page.onOpen = { [weak self] in self?.onOpen?(index) }
+		// In the order of the photos, which is the order VoiceOver reads them in.
+		if let next = pages[index...].lazy.compactMap({ $0 }).first { pager.insertSubview(page, belowSubview: next) } else { pager.addSubview(page) }
+		pages[index] = page
+		return page
+	}
+
+	/// Makes and places the pages in view and the ones beside them, and lets go of the
+	/// pictures of the others.
+	private func fillPages(_ metrics: PhotoMetrics) {
+		guard metrics.step > 0, !pages.isEmpty, pager.frame.width > 0 else { return }
+		let first = Int((pager.contentOffset.x / metrics.step).rounded(.down)) - 1
+		let last = Int(((pager.contentOffset.x + pager.frame.width) / metrics.step).rounded(.down)) + 1
+		let near = isHidden ? 0..<0 : min(max(first, 0), pages.count)..<min(max(last + 1, 0), pages.count)
+		let pixels = max(metrics.image.width, metrics.image.height) * traitCollection.displayScale
+		for index in pages.indices {
+			guard near.contains(index) || pages[index] != nil else { continue }
+			let page = pages[index] ?? makePage(index)
+			let frame = CGRect(x: CGFloat(index) * metrics.step, y: 0, width: metrics.page, height: pager.frame.height)
+			if page.frame != frame { page.frame = frame }
+			if page.imageHeight != metrics.image.height { page.imageHeight = metrics.image.height }
+			page.showPicture(near.contains(index) ? pixels : nil)
+		}
+	}
+
+	override var isHidden: Bool { didSet { if isHidden != oldValue { fillPages(metrics) } } }
+
 	override func reload() {
-		if pages.map(\.reference) == attachment.items.map(\.reference) {
-			for (page, item) in zip(pages, attachment.items) where page.caption.text != item.caption {
+		if references == attachment.items.map(\.reference) {
+			for (page, item) in zip(pages, attachment.items) {
+				guard let page, page.caption.text != item.caption else { continue }
 				page.caption.text = item.caption
 				page.refreshPlaceholder()
 			}
@@ -272,8 +358,8 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 		setNeedsLayout()
 	}
 
-	override var accessory: UIView? { didSet { pages.forEach { $0.caption.inputAccessoryView = accessory } } }
-	override var focusedField: UITextView? { pages.lazy.map(\.caption).first(where: \.isFirstResponder) }
+	override var accessory: UIView? { didSet { pages.forEach { $0?.caption.inputAccessoryView = accessory } } }
+	override var focusedField: UITextView? { pages.lazy.compactMap { $0?.caption }.first(where: \.isFirstResponder) }
 
 	private var metrics: PhotoMetrics { attachment.metrics(width: bounds.width) }
 
@@ -290,10 +376,6 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 		pager.frame = CGRect(x: 0, y: 0, width: bounds.width + overflow, height: metrics.image.height + metrics.caption)
 		pager.contentInset.right = overflow
 		pager.contentSize = CGSize(width: CGFloat(pages.count) * metrics.step - PhotoMetrics.gap, height: pager.frame.height)
-		for (index, page) in pages.enumerated() {
-			page.frame = CGRect(x: CGFloat(index) * metrics.step, y: 0, width: metrics.page, height: pager.frame.height)
-			page.imageHeight = metrics.image.height
-		}
 		if let held {
 			// The photo under the finger stays where it is, even past the end of the carousel.
 			pager.contentOffset.x = CGFloat(held.index) * metrics.step - held.x
@@ -303,6 +385,7 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 			step = metrics.step
 			if !pager.isDragging, !pager.isDecelerating { show(shown, animated: false) }
 		}
+		fillPages(metrics)
 		dots.numberOfPages = metrics.stops.count
 		dots.currentPage = stop
 		dots.frame = CGRect(x: 0, y: pager.frame.maxY - 4, width: bounds.width, height: 22)
@@ -316,7 +399,6 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 
 	private var step: CGFloat = 0
 	private var isMoving = false
-	private var showsControls: Bool { metrics.page > 130 }
 
 	/// The first photo that can be seen whole: the one the buttons and the corner are on.
 	var front: Int { step > 0 ? min(max(Int(((pager.contentOffset.x - step * 0.1) / step).rounded(.up)), 0), max(pages.count - 1, 0)) : 0 }
@@ -326,18 +408,19 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 	}
 
 	/// What the corner resizes, where it is now.
-	private var group: CGRect {
-		let metrics = metrics
+	private var group: CGRect { group(metrics) }
+	private func group(_ metrics: PhotoMetrics) -> CGRect {
 		return CGRect(x: isSmaller ? CGFloat(front) * metrics.step - pager.contentOffset.x : 0, y: 0, width: min(metrics.group, bounds.width), height: metrics.image.height)
 	}
 
 	/// The photos move under the buttons of a full carousel. In a smaller one the buttons
 	/// belong to one photo, so they wait until the photos have stopped.
 	private func placeControls() {
-		let group = group
+		let metrics = metrics, group = group(metrics)
+		let showsControls = metrics.page > 130
 		addButton.isHidden = !showsControls
 		// Not on a photo cut off at the left edge, where half of the button would be left.
-		for page in pages { page.removeButton.isHidden = !showsControls || (isSmaller && page.frame.minX < pager.contentOffset.x - 8) }
+		for case let page? in pages { page.removeButton.isHidden = !showsControls || (isSmaller && page.frame.minX < pager.contentOffset.x - 8) }
 		addButton.frame = CGRect(x: group.maxX - 40, y: 8, width: 32, height: 32)
 		grip.frame = CGRect(x: group.maxX - 13, y: group.maxY - 38, width: 6, height: 28)
 		let alpha: CGFloat = isMoving && isSmaller ? 0 : 1
@@ -353,10 +436,12 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 		placeControls()
 	}
 
-	func photo(at point: CGPoint) -> Int? { pages.firstIndex { $0.convert($0.bounds, to: self).contains(point) } }
+	func photo(at point: CGPoint) -> Int? { pages.firstIndex { $0.map { $0.convert($0.bounds, to: self).contains(point) } ?? false } }
 
 	func scrollViewDidScroll(_ scrollView: UIScrollView) {
-		dots.currentPage = stop
+		let stop = stop
+		if dots.currentPage != stop { dots.currentPage = stop }
+		fillPages(metrics)
 		placeControls()
 	}
 
@@ -446,7 +531,7 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 		onWillEdit?("caption \(index)")
 		let before = metrics.height
 		attachment.items[index].caption = textView.text
-		pages[index].refreshPlaceholder()
+		pages[index]?.refreshPlaceholder()
 		if metrics.height != before { onSizeChange?() }
 		onEdit?()
 	}
@@ -496,7 +581,23 @@ private final class PhotoPage: UIView {
 			addSubview(play)
 		}
 		refreshPlaceholder()
-		NotePicture.load(item.reference) { [weak self] in self?.image.image = $0 }
+	}
+
+	private var pixels: CGFloat?
+	private var request: NotePicture.Request?
+
+	/// The picture for a photo this large, or none for a photo out of sight.
+	func showPicture(_ wanted: CGFloat?) {
+		// Few sizes, so a photo being resized is not read again at every step.
+		let wanted = wanted.map { $0 <= 600 ? 600 : $0 <= 1100 ? 1100 : 1600 as CGFloat }
+		guard wanted != pixels else { return }
+		// A photo made smaller keeps the picture it has.
+		if let wanted, let pixels, wanted < pixels { return }
+		pixels = wanted
+		request?.cancel()
+		request = nil
+		guard let wanted else { image.image = nil; return }
+		request = NotePicture.load(reference, maxPixels: wanted) { [weak self] in self?.image.image = $0 }
 	}
 
 	required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

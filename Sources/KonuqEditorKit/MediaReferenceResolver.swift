@@ -11,22 +11,14 @@ enum MediaReferenceResolver {
 		return defaultAppGroupIdentifier
 	}
 
+	/// Asking the system for the shared folder is slow, and every photo needs it.
+	private static let directory: URL = (FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier())
+		?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!).appendingPathComponent("NoteMedia", isDirectory: true)
+
+	/// The folder for media, made if it is not there.
 	static func mediaDirectory() -> URL {
-		let fm = FileManager.default
-		let groupId = appGroupIdentifier()
-		if let groupURL = fm.containerURL(forSecurityApplicationGroupIdentifier: groupId) {
-			let dir = groupURL.appendingPathComponent("NoteMedia", isDirectory: true)
-			if !fm.fileExists(atPath: dir.path) {
-				try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-			}
-			return dir
-		}
-		let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-		let dir = base.appendingPathComponent("NoteMedia", isDirectory: true)
-		if !fm.fileExists(atPath: dir.path) {
-			try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-		}
-		return dir
+		try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+		return directory
 	}
 
 	static func makeMediaReference(filename: String) -> String {
@@ -56,7 +48,7 @@ enum MediaReferenceResolver {
 		if reference.hasPrefix(mediaScheme) {
 			let filename = String(reference.dropFirst(mediaScheme.count))
 			guard filename.isEmpty == false else { return nil }
-			return mediaDirectory().appendingPathComponent(filename)
+			return directory.appendingPathComponent(filename)
 		}
 		if let url = URL(string: reference), url.isFileURL {
 			return url
