@@ -97,6 +97,7 @@ Photos on one line are a carousel. The percentage is the width of one photo, lef
 | `dictate(_:)`, `endDictation()`, `startNewLine()` | A transcript that grows. `onDictationInterrupted` runs when the person types meanwhile |
 | `onLinkToNote` | Adds "Link to note" to the menus: show a picker, then call `insert` with the link |
 | `onSendBlocks` | Adds "Send to another note" to the menus, and gives the markdown to send |
+| `onCopyBlocks` | Runs when whole blocks are copied, for an app that shows a notice |
 | `onRequestPhotos`, `onRequestPlace` | Replace the editor's own photo and place sheets |
 
 ### Reading a note without the editor
