@@ -206,6 +206,7 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		isLoading = true
 		textStorage.setAttributedString(text)
 		isLoading = false
+		laidOutWidth = 0
 		selectedRange = NSRange(location: 0, length: 0)
 		undoManager?.removeAllActions()
 		refreshTypingAttributes()
@@ -710,6 +711,7 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		if became { hasCaret = true }
 		bar.refresh()
 		updateChrome()
+		if became { onSelection?() }
 		return became
 	}
 
@@ -722,6 +724,8 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		let resigned = super.resignFirstResponder()
 		if resigned { formatBar?.isHidden = true; updateTags() }
 		updateChrome()
+		// The caret stays where it was, so nothing else says that typing ended.
+		if resigned { onSelection?() }
 		return resigned
 	}
 
@@ -1003,6 +1007,7 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		let inset = UIEdgeInsets(top: startsWithCode ? 16 + NoteStyler.codeTop : 16, left: side, bottom: 120, right: side)
 		if textContainerInset != inset { textContainerInset = inset }
 		super.layoutSubviews()
+		layOutObjectsAhead()
 		// A note given before the first layout keeps the height of an empty one, and cannot be
 		// scrolled.
 		let height = (textLayoutManager?.usageBoundsForTextContainer.height ?? 0) + inset.top + inset.bottom
@@ -1020,6 +1025,24 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		if abs(visible - visibleHeight) > 1 { scrollTarget = nil }
 		if visible < visibleHeight - 1 { keepCaretInView() }
 		visibleHeight = visible
+	}
+
+	/// The width the whole note was last laid out at, for a note with photos or tables.
+	private var laidOutWidth: CGFloat = 0
+
+	/// The text system lays out only what is near the screen and guesses the rest a line at a
+	/// time, while a carousel is hundreds of points tall. Scrolling back up, each guess turned
+	/// into a carousel above the screen and pushed the note down under the finger. A note with
+	/// objects is laid out whole instead: a few milliseconds, once per width.
+	private func layOutObjectsAhead() {
+		let width = textContainer.size.width
+		guard width > 0, width != laidOutWidth, let manager = textLayoutManager else { return }
+		laidOutWidth = width
+		var hasObjects = false
+		textStorage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: textStorage.length)) { value, _, stop in
+			if value is NoteObjectAttachment { hasObjects = true; stop.pointee = true }
+		}
+		if hasObjects { manager.ensureLayout(for: manager.documentRange) }
 	}
 
 	/// How often the height changed since the last edit or turn of the run loop.
