@@ -149,15 +149,22 @@ enum NotePicture {
 		MediaReferenceResolver.assetIdentifier(from: reference).flatMap { PHAsset.fetchAssets(withLocalIdentifiers: [$0], options: nil).firstObject }
 	}
 
+	/// When a photo that is not here was last looked for. Looking asks the photo library,
+	/// which is slow, and a note can hold dozens of photos still on their way.
+	private static var missing: [String: CFTimeInterval] = [:]
+
 	static func size(of reference: String) -> CGSize? {
 		if let known = sizes[reference] { return known }
+		let now = CACurrentMediaTime()
+		if let looked = missing[reference], now - looked < 5 { return nil }
 		var size: CGSize?
 		if let asset = asset(reference) {
 			size = CGSize(width: asset.pixelWidth, height: asset.pixelHeight)
 		} else if let url = MediaReferenceResolver.localFileURL(from: reference) {
 			size = MediaReferenceResolver.isVideo(reference) ? videoSize(url) : imageSize(url)
 		}
-		guard let size, size.width > 0, size.height > 0 else { return nil }
+		guard let size, size.width > 0, size.height > 0 else { missing[reference] = now; return nil }
+		missing[reference] = nil
 		sizes[reference] = size
 		return size
 	}
