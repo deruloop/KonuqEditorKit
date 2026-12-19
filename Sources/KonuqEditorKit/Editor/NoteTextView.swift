@@ -1104,6 +1104,51 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		scrollTarget = animated ? (y, now + 0.5) : nil
 	}
 
+	/// Scrolls to where the next paragraph begins, below the top of the view, or back to where
+	/// the one at the top or the one before it begins. Empty lines are passed over, and a
+	/// paragraph taller than the view is crossed a screen at a time. Only the paragraphs it
+	/// passes are laid out, and nothing is read until it is called. Gives where it scrolls to,
+	/// or nil when it stays.
+	@discardableResult
+	func scrollToParagraph(forward: Bool) -> CGFloat? {
+		guard let manager = textLayoutManager, !isDragging else { return nil }
+		let page = bounds.height - adjustedContentInset.top - adjustedContentInset.bottom
+		guard page > 0 else { return nil }
+		let now = CACurrentMediaTime()
+		let start = scrollTarget.flatMap { $0.until > now ? $0.y : nil } ?? contentOffset.y
+		let margin: CGFloat = 12
+		// The line a paragraph lands on, in the text container's space.
+		let top = start + adjustedContentInset.top - textContainerInset.top + margin
+		func isWritten(_ fragment: NSTextLayoutFragment) -> Bool {
+			guard let text = (fragment.textElement as? NSTextParagraph)?.attributedString.string else { return true }
+			return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+		}
+		var landing: CGFloat?
+		if let here = manager.textLayoutFragment(for: CGPoint(x: 0, y: max(top, 0))) {
+			if !forward, here.layoutFragmentFrame.minY < top - margin, isWritten(here) {
+				landing = here.layoutFragmentFrame.minY
+			} else {
+				let options: NSTextLayoutFragment.EnumerationOptions = forward ? [.ensuresLayout] : [.reverse, .ensuresLayout]
+				manager.enumerateTextLayoutFragments(from: here.rangeInElement.location, options: options) { fragment in
+					let minY = fragment.layoutFragmentFrame.minY
+					// One that already sits about where it would land counts as the one at the top.
+					if forward ? minY <= top + margin : minY >= top - margin { return true }
+					guard isWritten(fragment) else { return true }
+					landing = minY
+					return false
+				}
+			}
+		}
+		let step = page - 48
+		var y = landing.map { $0 + textContainerInset.top - adjustedContentInset.top - margin } ?? (forward ? .infinity : -.infinity)
+		y = forward ? min(y, start + step) : max(y, start - step)
+		y = min(max(y, -adjustedContentInset.top), max(contentSize.height + adjustedContentInset.bottom - bounds.height, -adjustedContentInset.top))
+		guard abs(y - start) > 0.5 else { return nil }
+		setContentOffset(CGPoint(x: contentOffset.x, y: y), animated: true)
+		scrollTarget = (y, now + 0.5)
+		return y
+	}
+
 	func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) { scrollTarget = nil }
 	func scrollViewDidScroll(_ scrollView: UIScrollView) { followTags() }
 	func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { scrollTarget = nil }

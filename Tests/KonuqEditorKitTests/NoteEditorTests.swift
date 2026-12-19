@@ -210,6 +210,39 @@ final class NoteEditorTests: XCTestCase {
 		XCTAssertLessThan(perKey, 16)
 	}
 
+	// MARK: Scrolling
+
+	/// Where a paragraph's first line sits, as the top of the view would have to be to show it there.
+	private func top(of text: String) -> CGFloat {
+		let location = (view.textStorage.string as NSString).range(of: text).location
+		let position = view.position(from: view.beginningOfDocument, offset: location)!
+		return view.caretRect(for: position).minY - view.adjustedContentInset.top - 12
+	}
+
+	private func jump(_ forward: Bool) -> CGFloat? {
+		guard let y = view.scrollToParagraph(forward: forward) else { return nil }
+		view.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+		view.layoutIfNeeded()
+		return y
+	}
+
+	func testParagraphJumpsPassEmptyLinesAndCrossLongParagraphs() {
+		let long = Array(repeating: "Words that wrap across many lines of the note, one after another.", count: 120).joined(separator: " ")
+		view.load((["Zero", "One", "", "", "Two", long, "Three"] + (1...40).map { "Line \($0)" }).joined(separator: "\n"))
+		view.layoutIfNeeded()
+		let page = view.bounds.height - view.adjustedContentInset.top - view.adjustedContentInset.bottom
+		XCTAssertEqual(jump(true) ?? -1, top(of: "One"), accuracy: 8)
+		XCTAssertEqual(jump(true) ?? -1, top(of: "Two"), accuracy: 8, "empty lines are passed over")
+		let longTop = jump(true) ?? -1
+		XCTAssertEqual(longTop, top(of: "Words that"), accuracy: 8)
+		XCTAssertEqual(jump(true) ?? -1, longTop + page - 48, accuracy: 1, "a long paragraph is crossed a screen at a time")
+		XCTAssertEqual(jump(false) ?? -1, longTop, accuracy: 8, "back goes to the start of the paragraph at the top")
+		XCTAssertEqual(jump(false) ?? -1, top(of: "Two"), accuracy: 8)
+		view.setContentOffset(CGPoint(x: 0, y: -view.adjustedContentInset.top), animated: false)
+		view.layoutIfNeeded()
+		XCTAssertNil(view.scrollToParagraph(forward: false), "nothing above the first paragraph")
+	}
+
 	// MARK: Blocks
 
 	private func block(_ text: String) -> NSRange { view.blockRange(at: (view.textStorage.string as NSString).range(of: text).location) }
