@@ -86,6 +86,19 @@ public final class NoteEditorModel: ObservableObject {
 	public func endDictation() { textView.dictation = nil }
 	/// A new line, as Return makes one.
 	public func startNewLine() { textView.startNewLine() }
+
+	/// Scrolls to where the next paragraph begins, below the top of the note. Empty lines are
+	/// passed over, and a paragraph taller than the note moves a screen at a time.
+	public func scrollToNextParagraph() { textView.scrollToParagraph(forward: true) }
+	/// Scrolls back to where the paragraph at the top of the note begins, or the one before it.
+	public func scrollToPreviousParagraph() { textView.scrollToParagraph(forward: false) }
+
+	/// Whether the bar that shows how far the note is scrolled, and that can be dragged, appears.
+	/// True by default.
+	public var showsScrollIndicator: Bool {
+		get { textView.showsVerticalScrollIndicator }
+		set { if textView.showsVerticalScrollIndicator != newValue { textView.showsVerticalScrollIndicator = newValue } }
+	}
 }
 
 public struct NoteEditor: View {

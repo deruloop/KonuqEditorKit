@@ -95,6 +95,8 @@ Photos on one line are a carousel. The percentage is the width of one photo, lef
 | `focus(atEnd:)`, `endEditing()`, `isEditing` | The keyboard |
 | `undo()`, `redo()`, `canUndo`, `canRedo` | For buttons of your own. ⌘Z and the system gestures work without them |
 | `dictate(_:)`, `endDictation()`, `startNewLine()` | A transcript that grows. `onDictationInterrupted` runs when the person types meanwhile |
+| `scrollToNextParagraph()`, `scrollToPreviousParagraph()` | For buttons that move through a long note. Empty lines are passed over, and a paragraph taller than the note moves a screen at a time |
+| `showsScrollIndicator` | Hides the bar that shows how far the note is scrolled |
 | `onLinkToNote` | Adds "Link to note" to the menus: show a picker, then call `insert` with the link |
 | `onSendBlocks` | Adds "Send to another note" to the menus, and gives the markdown to send |
 | `onCopyBlocks` | Runs when whole blocks are copied, for an app that shows a notice |
