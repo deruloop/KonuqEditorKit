@@ -1302,6 +1302,14 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 	func relayout(_ attachment: NoteObjectAttachment) {
 		guard let location = location(of: attachment) else { return }
 		textStorage.edited(.editedAttributes, range: NSRange(location: location, length: 1), changeInLength: 0)
+		// What comes after the object moved with it. Laid out again only where it changed, the
+		// blocks below kept their old place: the next photo stood on this one and the text
+		// between them was lost.
+		if let manager = textLayoutManager, let start = manager.location(manager.documentRange.location, offsetBy: location),
+		   let rest = NSTextRange(location: start, end: manager.documentRange.endLocation) {
+			manager.invalidateLayout(for: rest)
+			manager.ensureLayout(for: rest)
+		}
 		heightChanges = min(heightChanges, 1)
 		setNeedsLayout()
 		layoutIfNeeded()
@@ -1402,7 +1410,12 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		if !(recognizer is UIPanGestureRecognizer), recognizer !== objectTap, codeLabels.contains(where: { !$0.isHidden && $0.frame.contains(point) }) { return false }
 		if !isOwn(recognizer), !(recognizer is UIPanGestureRecognizer), objectViews.values.contains(where: { !$0.view.isHidden && $0.view.point(inside: convert(point, to: $0.view), with: nil) }) { return false }
 		if recognizer === gripPan {
-			let moved = gripPan.translation(in: self)
+			// A photo is resized sideways. A drag up or down that starts on its corner, or a
+			// finger that lands there while the note moves, scrolls the note.
+			if isDragging || isDecelerating { return false }
+			var moved = gripPan.translation(in: self)
+			if moved == .zero { moved = gripPan.velocity(in: self) }
+			if abs(moved.x) < abs(moved.y) { return false }
 			return photo(at: CGPoint(x: point.x - moved.x, y: point.y - moved.y)) != nil
 		}
 		if recognizer === objectTap { return target(at: point) != nil }
@@ -1411,7 +1424,7 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 
 	func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
 		let point = recognizer.location(in: self)
-		if recognizer === gripPan { return photo(at: point) != nil }
+		if recognizer === gripPan { return !isDragging && !isDecelerating && photo(at: point) != nil }
 		return recognizer === objectTap && other is UITapGestureRecognizer && target(at: point) != nil
 	}
 

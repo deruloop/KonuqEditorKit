@@ -68,4 +68,63 @@ final class PhotoScrollTests: XCTestCase {
 		XCTAssertEqual(pushed, 0)
 		XCTAssertEqual(view.contentSize.height, height, accuracy: 1)
 	}
+
+	/// Each block of the note starts where the one above it ends: none stands on another,
+	/// and no gap is left where something used to be.
+	private func blocksFollowEachOther(_ label: String) {
+		guard let manager = view.textLayoutManager else { return XCTFail("no layout") }
+		var bottom: CGFloat?, overlaps = 0
+		manager.enumerateTextLayoutFragments(from: manager.documentRange.location, options: []) { fragment in
+			if let bottom, abs(fragment.layoutFragmentFrame.minY - bottom) > 1 { overlaps += 1 }
+			bottom = fragment.layoutFragmentFrame.maxY
+			return true
+		}
+		XCTAssertEqual(overlaps, 0, label)
+		// And the photos on screen stand where their blocks are.
+		let shown = view.subviews.compactMap { $0 as? PhotoView }.filter { !$0.isHidden }.sorted { $0.frame.minY < $1.frame.minY }
+		for (upper, lower) in zip(shown, shown.dropFirst()) where upper.frame.maxY > lower.frame.minY + 1 {
+			XCTFail("\(label): a photo at \(Int(lower.frame.minY)) stands on the one at \(Int(upper.frame.minY))-\(Int(upper.frame.maxY))")
+		}
+	}
+
+	func testResizingAPhotoMovesWhatIsBelowIt() {
+		let pictures = (0..<4).map { _ in Self.picture(CGSize(width: 1200, height: 800)).absoluteString }
+		var lines = ["# Trip"]
+		for k in 0..<12 {
+			lines.append("Walked along the canal and found a café with a view of the old mills.")
+			lines.append(k % 2 == 0 ? "![](\(pictures[k % 4])) ![](\(pictures[(k + 1) % 4]))" : "![](\(pictures[k % 4]))")
+		}
+		view.load(lines.joined(separator: "\n"))
+		view.layoutIfNeeded(); settle(0.3)
+		blocksFollowEachOther("after opening")
+
+		var photos: [PhotoAttachment] = []
+		view.textStorage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: view.textStorage.length)) { value, _, _ in
+			if let photo = value as? PhotoAttachment { photos.append(photo) }
+		}
+		XCTAssertGreaterThan(photos.count, 3)
+		let height = view.contentSize.height
+
+		// The carousel a third of the way down, near the top of the screen.
+		let carousel = photos[4]
+		XCTAssertGreaterThan(carousel.items.count, 1)
+		view.contentOffset.y = 1400
+		view.layoutIfNeeded(); settle(0.1)
+
+		// Narrower, step by step as the finger moves, then back.
+		for fraction in stride(from: 1.0, through: 0.5, by: -0.05) {
+			carousel.fraction = fraction
+			view.relayout(carousel)
+			settle()
+		}
+		settle(0.1)
+		blocksFollowEachOther("after making a photo narrower")
+		XCTAssertLessThan(view.contentSize.height, height - 50, "the note did not get shorter")
+
+		carousel.fraction = 1
+		view.relayout(carousel)
+		settle(0.1)
+		blocksFollowEachOther("after making it wide again")
+		XCTAssertEqual(view.contentSize.height, height, accuracy: 1)
+	}
 }
