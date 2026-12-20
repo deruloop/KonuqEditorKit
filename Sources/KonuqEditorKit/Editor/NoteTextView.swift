@@ -1,4 +1,5 @@
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import UniformTypeIdentifiers
 
 /// The whole note in one text view. Selection, dictation, autocorrection and moving the
@@ -1391,6 +1392,8 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 	}
 
 	override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+		// A photo is not lifted while the note moves.
+		if recognizer is LiftPress, isDragging || isDecelerating { return false }
 		// The text view is also the delegate of the hold on a photo, which it would refuse.
 		if recognizer === anyTouch || recognizer === taps || recognizer.view !== self { return true }
 		let point = recognizer.location(in: self)
@@ -1470,6 +1473,27 @@ private final class PassiveTouch: UILongPressGestureRecognizer {
 
 /// Holding a photo: the text's own presses wait for it, not the other way round.
 private final class LiftPress: UILongPressGestureRecognizer {
+	/// Where the finger came down, on the screen. Scrolling carries the photo along under the
+	/// finger, so in the photo itself the finger seems to hold still, and the hold lifted the
+	/// photo in the middle of a scroll.
+	private var start: CGPoint?
+
+	override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+		super.touchesBegan(touches, with: event)
+		start = touches.first?.location(in: nil)
+	}
+
+	override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+		super.touchesMoved(touches, with: event)
+		guard state == .possible, let start, let point = touches.first?.location(in: nil) else { return }
+		if hypot(point.x - start.x, point.y - start.y) > allowableMovement { state = .failed }
+	}
+
+	override func reset() {
+		super.reset()
+		start = nil
+	}
+
 	override func shouldRequireFailure(of other: UIGestureRecognizer) -> Bool { return false }
 	override func canBePrevented(by other: UIGestureRecognizer) -> Bool { return false }
 	override func shouldBeRequiredToFail(by other: UIGestureRecognizer) -> Bool { return other.view is NoteTextView && !(other is UIPanGestureRecognizer) && !(other is PassiveTouch) }
