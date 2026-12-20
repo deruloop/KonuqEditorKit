@@ -1262,7 +1262,8 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 				self.deleteBlocks()
 			}
 			let lift = LiftPress(target: self, action: #selector(liftObject))
-			lift.minimumPressDuration = 0.35
+			lift.minimumPressDuration = 0.5
+			lift.noteIsMoving = { [weak self] in self.map { $0.isDragging || $0.isDecelerating } ?? false }
 			lift.delegate = self
 			photos.addGestureRecognizer(lift)
 		}
@@ -1478,9 +1479,14 @@ private final class LiftPress: UILongPressGestureRecognizer {
 	/// photo in the middle of a scroll.
 	private var start: CGPoint?
 
+	/// Whether the note is scrolling or gliding. A finger that lands on a photo to stop or carry
+	/// on a scroll is scrolling, even if it then rests a moment.
+	var noteIsMoving: (() -> Bool)?
+
 	override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
 		super.touchesBegan(touches, with: event)
 		start = touches.first?.location(in: nil)
+		if noteIsMoving?() == true { state = .failed }
 	}
 
 	override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
