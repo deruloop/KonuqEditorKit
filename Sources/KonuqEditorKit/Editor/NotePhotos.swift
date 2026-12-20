@@ -272,7 +272,7 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 	/// The photo that was held, while the menu for it is put together.
 	var pressed: Int?
 
-	private let pager = UIScrollView()
+	private let pager = PhotoPager()
 	/// Made when they come near: a page is a text field and a few views, and a note can hold
 	/// a hundred photos.
 	private var pages: [PhotoPage?] = []
@@ -658,4 +658,17 @@ final class NoteCaptionView: UITextView {
 
 	override var keyCommands: [UIKeyCommand]? { [UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(escape))] }
 	@objc private func escape() { onEscape?() }
+}
+
+/// The strip of a carousel. It takes a swipe only when the swipe goes sideways: one that goes
+/// up or down, even at a slant, scrolls the note, so a finger may start a scroll on a photo.
+private final class PhotoPager: UIScrollView {
+	override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+		if recognizer === panGestureRecognizer {
+			var move = panGestureRecognizer.translation(in: self)
+			if move == .zero { move = panGestureRecognizer.velocity(in: self) }
+			if abs(move.x) < abs(move.y) * 1.5 { return false }
+		}
+		return super.gestureRecognizerShouldBegin(recognizer)
+	}
 }
