@@ -84,6 +84,13 @@
 "Move photo left" = "Foto naar links";
 "Move photo right" = "Foto naar rechts";
 "Add a caption" = "Bijschrift toevoegen";
+"Save photo" = "Bewaar foto";
+"Save video" = "Bewaar video";
+"Saved to Photos" = "Bewaard in Foto’s";
+"Couldn’t save" = "Bewaren niet gelukt";
+"The file may not be on this device yet." = "Het bestand staat mogelijk nog niet op dit apparaat.";
+"Photo" = "Foto";
+"Video" = "Video";
 
 /* Tables */
 "Row" = "Rij";
@@ -103,3 +110,7 @@
 /* Code */
 "Plain text" = "Platte tekst";
 "Changes the language" = "Wijzigt de taal";
+"Copy photo" = "Kopieer foto";
+"Copy video" = "Kopieer video";
+"Copied" = "Gekopieerd";
+"Couldn’t copy" = "Kopiëren niet gelukt";

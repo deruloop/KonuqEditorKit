@@ -39,6 +39,14 @@ enum NoteClipboard {
 		UIPasteboard.general.data(forPasteboardType: markdownType).map { String(decoding: $0, as: UTF8.self) }
 	}
 
+	static let movieTypes = [UTType.movie, .quickTimeMovie, .mpeg4Movie].map(\.identifier)
+
+	/// The words to paste. On a Mac a photo copied as a file also comes with its address as
+	/// text, and then the photo is what was copied.
+	static func words(_ text: String?, besidePictures: Bool) -> String? {
+		text.flatMap { besidePictures && $0.hasPrefix("file://") ? nil : $0 }
+	}
+
 	/// Links between notes lead nowhere in another app.
 	private static func address(_ run: NotePart.Run) -> URL? {
 		run.link.flatMap(URL.init(string:)).flatMap { ["http", "https", "mailto"].contains($0.scheme?.lowercased()) ? $0 : nil }

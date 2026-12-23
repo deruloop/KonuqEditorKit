@@ -84,6 +84,13 @@
 "Move photo left" = "左移照片";
 "Move photo right" = "右移照片";
 "Add a caption" = "添加说明";
+"Save photo" = "保存照片";
+"Save video" = "保存视频";
+"Saved to Photos" = "已保存到“照片”";
+"Couldn’t save" = "无法保存";
+"The file may not be on this device yet." = "文件可能尚未下载到此设备。";
+"Photo" = "照片";
+"Video" = "视频";
 
 /* Tables */
 "Row" = "行";
@@ -103,3 +110,7 @@
 /* Code */
 "Plain text" = "纯文本";
 "Changes the language" = "更改语言";
+"Copy photo" = "拷贝照片";
+"Copy video" = "拷贝视频";
+"Copied" = "已拷贝";
+"Couldn’t copy" = "无法拷贝";

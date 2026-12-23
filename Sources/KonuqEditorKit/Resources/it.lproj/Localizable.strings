@@ -84,6 +84,13 @@
 "Move photo left" = "Sposta foto a sinistra";
 "Move photo right" = "Sposta foto a destra";
 "Add a caption" = "Aggiungi una didascalia";
+"Save photo" = "Salva foto";
+"Save video" = "Salva video";
+"Saved to Photos" = "Salvato in Foto";
+"Couldn’t save" = "Impossibile salvare";
+"The file may not be on this device yet." = "Il file potrebbe non essere ancora su questo dispositivo.";
+"Photo" = "Foto";
+"Video" = "Video";
 
 /* Tables */
 "Row" = "Riga";
@@ -103,3 +110,7 @@
 /* Code */
 "Plain text" = "Testo semplice";
 "Changes the language" = "Cambia il linguaggio";
+"Copy photo" = "Copia foto";
+"Copy video" = "Copia video";
+"Copied" = "Copiato";
+"Couldn’t copy" = "Impossibile copiare";

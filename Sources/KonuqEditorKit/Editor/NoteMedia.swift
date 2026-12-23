@@ -194,11 +194,18 @@ extension NoteTextView {
 		presenter.present(sheet, animated: true)
 	}
 
-	func play(_ reference: String) {
+	func play(_ item: PhotoAttachment.Item) {
 		let controller = AVPlayerViewController()
 		closeKeyboard()
+		let save = MediaSaveButton(item) { [weak controller] in controller.map { NoteMediaExport.save(item, from: $0) } }
+		controller.view.addSubview(save)
+		// Under the player's own buttons, which take the corners.
+		NSLayoutConstraint.activate([
+			save.topAnchor.constraint(equalTo: controller.view.safeAreaLayoutGuide.topAnchor, constant: 72),
+			save.trailingAnchor.constraint(equalTo: controller.view.safeAreaLayoutGuide.trailingAnchor, constant: -16)
+		])
 		presenter?.present(controller, animated: true)
-		NotePicture.player(reference) { controller.player = $0; $0?.play() }
+		NotePicture.player(item.reference) { controller.player = $0; $0?.play() }
 	}
 
 	/// The day the photos about to be added belong to, read from the note around them.

@@ -243,6 +243,24 @@ final class NoteEditorTests: XCTestCase {
 		XCTAssertNil(view.scrollToParagraph(forward: false), "nothing above the first paragraph")
 	}
 
+	func testHeadingJumpsPassBodyText() {
+		let body = (1...60).map { "Line \($0) of plain text." }
+		view.load((["# Trip", "Intro"] + body + ["## Day 1", "Walked."] + body + ["### Evening", "Dinner."]).joined(separator: "\n"))
+		view.layoutIfNeeded()
+		func heading(_ forward: Bool) -> CGFloat? {
+			guard let y = view.scrollToParagraph(forward: forward, headings: true) else { return nil }
+			view.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+			view.layoutIfNeeded()
+			return y
+		}
+		// A title lands with the space above it.
+		XCTAssertEqual(heading(true) ?? -1, top(of: "Day 1"), accuracy: 16, "body text is passed over")
+		let end = view.contentSize.height + view.adjustedContentInset.bottom - view.bounds.height
+		XCTAssertEqual(heading(true) ?? -1, min(top(of: "Evening"), end), accuracy: 16)
+		XCTAssertEqual(heading(false) ?? -1, top(of: "Day 1"), accuracy: 16)
+		XCTAssertEqual(heading(false) ?? -1, top(of: "Trip"), accuracy: 16)
+	}
+
 	// MARK: Blocks
 
 	private func block(_ text: String) -> NSRange { view.blockRange(at: (view.textStorage.string as NSString).range(of: text).location) }
@@ -277,6 +295,19 @@ final class NoteEditorTests: XCTestCase {
 		view.moveBlocks(by: -1)
 		view.moveBlocks(by: -1)
 		XCTAssertEqual(view.markdown, "1. a\n    - a1\n    - a2\n2. b\ntext")
+	}
+
+	func testMovingTheLinesATextSelectionTouches() {
+		view.load("one\ntwo\nthree\nfour")
+		let text = view.textStorage.string as NSString
+		let start = text.range(of: "wo").location
+		view.selectedRange = NSRange(location: start, length: text.range(of: "thr").location + 3 - start)
+		view.moveBlocks(by: 1)
+		XCTAssertEqual(view.markdown, "one\nfour\ntwo\nthree")
+		XCTAssertEqual((view.textStorage.string as NSString).substring(with: view.selectedRange), "wo\nthr", "the selection moves with its text")
+		view.moveBlocks(by: -1)
+		view.moveBlocks(by: -1)
+		XCTAssertEqual(view.markdown, "two\nthree\none\nfour")
 	}
 
 	func testMovingIntoAnotherPlaceFitsTheLevel() {

@@ -20,7 +20,6 @@ final class NoteTaps: UIGestureRecognizer {
 	private var down: (point: CGPoint, inText: CGPoint, time: TimeInterval)?
 	private var count = 0
 	private var isDragging = false
-	private var timeout: Timer?
 	private static let interval: TimeInterval = 0.5
 
 	/// On a Mac a click comes as the touch of a finger.
@@ -37,7 +36,6 @@ final class NoteTaps: UIGestureRecognizer {
 	override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
 
 	override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-		timeout?.invalidate()
 		guard let touch = touches.first, let view, (event.allTouches?.count ?? 1) == 1, touch.tapCount > 0 || isPointer(touch) else { forget(); return }
 		// On the screen: the note may have scrolled in between.
 		let point = touch.location(in: nil)
@@ -80,8 +78,10 @@ final class NoteTaps: UIGestureRecognizer {
 			if count == 0 { onStep?(.up(at: down.inText, isPointer: isPointer(touch))) } else if !isPointer(touch) { onStep?(.tap(count: count, at: down.inText, isPointer: false)) }
 		}
 		if isDragging { forget() }
-		// Ready for the next tap until it can no longer belong to this one.
-		timeout = .scheduledTimer(withTimeInterval: Self.interval, repeats: false) { [weak self] _ in self?.state = .failed }
+		// Done as soon as the finger lifts: the next tap is counted from what is remembered here.
+		// Waiting for it held the note's own gestures back, so a scroll that came soon after
+		// reached only this one and the note did not move.
+		state = .failed
 	}
 
 	override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { forget(); state = .failed }
@@ -90,8 +90,8 @@ final class NoteTaps: UIGestureRecognizer {
 
 	override func reset() {
 		super.reset()
-		timeout?.invalidate()
-		forget()
+		down = nil
+		isDragging = false
 	}
 }
 

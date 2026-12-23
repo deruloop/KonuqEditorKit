@@ -271,6 +271,8 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 
 	/// The photo that was held, while the menu for it is put together.
 	var pressed: Int?
+	/// The menu of a right click on a photo.
+	var onContextMenu: ((Int) -> UIMenu?)?
 
 	private let pager = PhotoPager()
 	/// Made when they come near: a page is a text field and a few views, and a note can hold
@@ -305,6 +307,8 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 		grip.layer.shadowOffset = .zero
 		[pager, dots, addButton, grip].forEach(addSubview)
 		accessibilityIdentifier = "note.photos"
+		// Under a finger, holding a photo already lifts it to move it in the note.
+		if isMacRuntimeHost() { addInteraction(UIContextMenuInteraction(delegate: self)) }
 		rebuild()
 	}
 
@@ -449,6 +453,12 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 
 	func photo(at point: CGPoint) -> Int? { pages.firstIndex { $0.map { $0.convert($0.bounds, to: self).contains(point) } ?? false } }
 
+	/// The photo whose picture is at a point, not its caption, its buttons or its corner.
+	private func picture(at point: CGPoint) -> Int? {
+		guard !isGrip(point), !(hitTest(point, with: nil) is UIControl) else { return nil }
+		return pages.firstIndex { $0.map { $0.image.convert($0.image.bounds, to: self).contains(point) } ?? false }
+	}
+
 	func scrollViewDidScroll(_ scrollView: UIScrollView) {
 		let stop = stop
 		if dots.currentPage != stop { dots.currentPage = stop }
@@ -545,6 +555,18 @@ final class PhotoView: NoteObjectView, UIScrollViewDelegate, UITextViewDelegate 
 		pages[index]?.refreshPlaceholder()
 		if metrics.height != before { onSizeChange?() }
 		onEdit?()
+	}
+}
+
+/// With the mouse: a right click for the menu.
+extension PhotoView: UIContextMenuInteractionDelegate {
+	func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+		guard let index = picture(at: location), let menu = onContextMenu?(index) else { return nil }
+		return UIContextMenuConfiguration(identifier: index as NSNumber, previewProvider: nil) { _ in menu }
+	}
+
+	func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier identifier: NSCopying) -> UITargetedPreview? {
+		(identifier as? Int).flatMap { pages.indices.contains($0) ? pages[$0]?.image : nil }.map { UITargetedPreview(view: $0) }
 	}
 }
 

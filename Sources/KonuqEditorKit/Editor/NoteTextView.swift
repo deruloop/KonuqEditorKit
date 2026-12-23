@@ -22,6 +22,8 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 
 	// The bar over the keyboard and the tags: see NoteKeyboardBar.swift and NoteTags.swift
 	private(set) lazy var bar = NoteKeyboardBar(self)
+	/// The width the bar was laid out for: it is as wide as the note.
+	private var barWidth: CGFloat = 0
 	var knownTags: [String] = []
 	var tagSuggestions: [String] = []
 	var tagHighlight = 0
@@ -165,6 +167,8 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 	}
 
 	func closeKeyboard() {
+		// Another note may have it by now.
+		guard isFirstResponder || focusedObject != nil else { return }
 		window?.endEditing(true)
 		// A cell or a caption that gives the keyboard up hands it to the view it is in.
 		if isFirstResponder { resignFirstResponder() }
@@ -895,7 +899,7 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 
 	override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
 		if blocks != nil, [#selector(copy(_:)), #selector(cut(_:))].contains(action) { return true }
-		if action == #selector(paste(_:)), UIPasteboard.general.hasImages { return true }
+		if action == #selector(paste(_:)), UIPasteboard.general.hasImages || UIPasteboard.general.contains(pasteboardTypes: NoteClipboard.movieTypes) { return true }
 		return super.canPerformAction(action, withSender: sender)
 	}
 
@@ -929,8 +933,8 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 	}
 
 	override func paste(_ sender: Any?) {
-		guard let text = NoteClipboard.markdown ?? UIPasteboard.general.string else {
-			let pictures = UIPasteboard.general.itemProviders.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) || $0.hasItemConformingToTypeIdentifier(UTType.movie.identifier) }
+		let pictures = UIPasteboard.general.itemProviders.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) || $0.hasItemConformingToTypeIdentifier(UTType.movie.identifier) }
+		guard let text = NoteClipboard.markdown ?? NoteClipboard.words(UIPasteboard.general.string, besidePictures: !pictures.isEmpty) else {
 			if pictures.isEmpty { super.paste(sender) } else { insertPhotos(from: pictures) }
 			return
 		}
@@ -1007,6 +1011,7 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		let startsWithCode = textStorage.length > 0 && paragraph(at: 0).kind == .code
 		let inset = UIEdgeInsets(top: startsWithCode ? 16 + NoteStyler.codeTop : 16, left: side, bottom: 120, right: side)
 		if textContainerInset != inset { textContainerInset = inset }
+		if bounds.width != barWidth { barWidth = bounds.width; bar.setNeedsLayout() }
 		super.layoutSubviews()
 		layOutObjectsAhead()
 		// A note given before the first layout keeps the height of an empty one, and cannot be
@@ -1067,7 +1072,9 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 
 	override var contentOffset: CGPoint {
 		get { super.contentOffset }
-		set { if !isLayoutStuck { super.contentOffset = newValue } }
+		set {
+			if !isLayoutStuck { super.contentOffset = newValue }
+		}
 	}
 
 	private func layOutEverything() {
@@ -1130,11 +1137,12 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 
 	/// Scrolls to where the next paragraph begins, below the top of the view, or back to where
 	/// the one at the top or the one before it begins. Empty lines are passed over, and a
-	/// paragraph taller than the view is crossed a screen at a time. Only the paragraphs it
-	/// passes are laid out, and nothing is read until it is called. Gives where it scrolls to,
-	/// or nil when it stays.
+	/// paragraph taller than the view is crossed a screen at a time. With `headings`, only
+	/// titles count, and it goes straight to the next one, or to the end or the start where
+	/// there is none. Only the paragraphs it passes are laid out, and nothing is read until it
+	/// is called. Gives where it scrolls to, or nil when it stays.
 	@discardableResult
-	func scrollToParagraph(forward: Bool) -> CGFloat? {
+	func scrollToParagraph(forward: Bool, headings: Bool = false) -> CGFloat? {
 		guard let manager = textLayoutManager, !isDragging else { return nil }
 		let page = bounds.height - adjustedContentInset.top - adjustedContentInset.bottom
 		guard page > 0 else { return nil }
@@ -1144,8 +1152,11 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		// The line a paragraph lands on, in the text container's space.
 		let top = start + adjustedContentInset.top - textContainerInset.top + margin
 		func isWritten(_ fragment: NSTextLayoutFragment) -> Bool {
-			guard let text = (fragment.textElement as? NSTextParagraph)?.attributedString.string else { return true }
-			return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+			guard let text = (fragment.textElement as? NSTextParagraph)?.attributedString else { return !headings }
+			if headings {
+				guard text.length > 0, let paragraph = text.attribute(.noteParagraph, at: 0, effectiveRange: nil) as? NoteParagraph, case .heading = paragraph.kind else { return false }
+			}
+			return !text.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 		}
 		var landing: CGFloat?
 		if let here = manager.textLayoutFragment(for: CGPoint(x: 0, y: max(top, 0))) {
@@ -1165,7 +1176,7 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 		}
 		let step = page - 48
 		var y = landing.map { $0 + textContainerInset.top - adjustedContentInset.top - margin } ?? (forward ? .infinity : -.infinity)
-		y = forward ? min(y, start + step) : max(y, start - step)
+		if !headings { y = forward ? min(y, start + step) : max(y, start - step) }
 		y = min(max(y, -adjustedContentInset.top), max(contentSize.height + adjustedContentInset.bottom - bounds.height, -adjustedContentInset.top))
 		guard abs(y - start) > 0.5 else { return nil }
 		setContentOffset(CGPoint(x: contentOffset.x, y: y), animated: true)
@@ -1177,9 +1188,23 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 	func scrollViewDidScroll(_ scrollView: UIScrollView) { followTags() }
 	func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { scrollTarget = nil }
 
+	private var waitsForViewport = false
+
 	/// Puts every visible object's view over the space its character reserves.
 	private func placeObjects() {
-		guard let manager = textLayoutManager, let viewport = manager.textViewportLayoutController.viewportRange else { return }
+		guard let manager = textLayoutManager, let viewport = manager.textViewportLayoutController.viewportRange else {
+			// A note that has just opened is laid out before the text system knows what is on
+			// screen, and nothing lays it out again until it scrolls: the photos at the top
+			// stayed empty until then. Placed again on the next turn.
+			if !waitsForViewport {
+				waitsForViewport = true
+				DispatchQueue.main.async { [weak self] in
+					self?.waitsForViewport = false
+					self?.setNeedsLayout()
+				}
+			}
+			return
+		}
 		var visible: Set<ObjectIdentifier> = []
 		var labels = 0
 		manager.enumerateTextLayoutFragments(from: viewport.location, options: []) { fragment in
@@ -1261,6 +1286,7 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 				self.selectBlocks(self.paragraphRange(at: location))
 				self.deleteBlocks()
 			}
+			photos.onContextMenu = { [weak self, weak photos] index in photos.flatMap { self?.contextMenu(for: $0, at: index) } }
 			let lift = LiftPress(target: self, action: #selector(liftObject))
 			lift.minimumPressDuration = 0.5
 			lift.noteIsMoving = { [weak self] in self.map { $0.isDragging || $0.isDecelerating } ?? false }
@@ -1272,7 +1298,7 @@ final class NoteTextView: UITextView, UITextViewDelegate, NSTextStorageDelegate,
 	}
 
 	private func showFullScreen(_ photos: PhotoAttachment, at index: Int) {
-		if MediaReferenceResolver.isVideo(photos.items[index].reference) { play(photos.items[index].reference); return }
+		if MediaReferenceResolver.isVideo(photos.items[index].reference) { play(photos.items[index]); return }
 		let isPhoto = photos.items.map { !MediaReferenceResolver.isVideo($0.reference) }
 		let items = zip(photos.items, isPhoto).filter(\.1).map { FullScreenGalleryItem(reference: $0.0.reference, caption: $0.0.caption) }
 		let viewer = FullScreenGalleryViewController(items: items, startIndex: isPhoto[..<index].filter { $0 }.count) { NotePicture.load($0, maxPixels: 3000, $1) }

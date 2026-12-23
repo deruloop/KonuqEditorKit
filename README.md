@@ -96,6 +96,7 @@ Photos on one line are a carousel. The percentage is the width of one photo, lef
 | `undo()`, `redo()`, `canUndo`, `canRedo` | For buttons of your own. ⌘Z and the system gestures work without them |
 | `dictate(_:)`, `endDictation()`, `startNewLine()` | A transcript that grows. `onDictationInterrupted` runs when the person types meanwhile |
 | `scrollToNextParagraph()`, `scrollToPreviousParagraph()` | For buttons that move through a long note. Empty lines are passed over, and a paragraph taller than the note moves a screen at a time |
+| `scrollToNextHeading()`, `scrollToPreviousHeading()` | The same between titles of any level only, straight to the next one, or to the end or the start where there is none. |
 | `showsScrollIndicator` | Hides the bar that shows how far the note is scrolled |
 | `onLinkToNote` | Adds "Link to note" to the menus: show a picker, then call `insert` with the link |
 | `onSendBlocks` | Adds "Send to another note" to the menus, and gives the markdown to send |
@@ -127,6 +128,10 @@ editor.load(blocks.markdown)
 ```
 
 Toggles become quotes, small photos take half the width, and everything else keeps its look. Version 1 stays on the branch `old_block_style`.
+
+### Saving photos and videos
+
+The button in full screen, and "Save photo" in the menu of a photo, save the original to the photo library on iPhone and iPad. The host's Info.plist needs `NSPhotoLibraryAddUsageDescription`; without the key, or when access is refused, the file is saved to Files instead. On the Mac a save panel opens. "Copy photo" puts the original on the clipboard and needs no permission.
 
 ### Photos from this day
 

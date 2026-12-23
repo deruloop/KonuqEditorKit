@@ -84,6 +84,13 @@
 "Move photo left" = "Переместить фото влево";
 "Move photo right" = "Переместить фото вправо";
 "Add a caption" = "Добавить подпись";
+"Save photo" = "Сохранить фото";
+"Save video" = "Сохранить видео";
+"Saved to Photos" = "Сохранено в Фото";
+"Couldn’t save" = "Не удалось сохранить";
+"The file may not be on this device yet." = "Возможно, файла ещё нет на этом устройстве.";
+"Photo" = "Фото";
+"Video" = "Видео";
 
 /* Tables */
 "Row" = "Строка";
@@ -103,3 +110,7 @@
 /* Code */
 "Plain text" = "Обычный текст";
 "Changes the language" = "Меняет язык";
+"Copy photo" = "Копировать фото";
+"Copy video" = "Копировать видео";
+"Copied" = "Скопировано";
+"Couldn’t copy" = "Не удалось скопировать";

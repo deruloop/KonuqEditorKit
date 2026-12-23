@@ -84,6 +84,13 @@
 "Move photo left" = "نقل الصورة لليسار";
 "Move photo right" = "نقل الصورة لليمين";
 "Add a caption" = "إضافة تعليق";
+"Save photo" = "حفظ الصورة";
+"Save video" = "حفظ الفيديو";
+"Saved to Photos" = "تم الحفظ في الصور";
+"Couldn’t save" = "تعذّر الحفظ";
+"The file may not be on this device yet." = "قد لا يكون الملف على هذا الجهاز بعد.";
+"Photo" = "صورة";
+"Video" = "فيديو";
 
 /* Tables */
 "Row" = "صف";
@@ -103,3 +110,7 @@
 /* Code */
 "Plain text" = "نص عادي";
 "Changes the language" = "يغيّر لغة البرمجة";
+"Copy photo" = "نسخ الصورة";
+"Copy video" = "نسخ الفيديو";
+"Copied" = "تم النسخ";
+"Couldn’t copy" = "تعذّر النسخ";

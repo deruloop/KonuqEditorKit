@@ -84,6 +84,13 @@
 "Move photo left" = "Mover foto a la izquierda";
 "Move photo right" = "Mover foto a la derecha";
 "Add a caption" = "Añadir un pie de foto";
+"Save photo" = "Guardar foto";
+"Save video" = "Guardar vídeo";
+"Saved to Photos" = "Guardado en Fotos";
+"Couldn’t save" = "No se pudo guardar";
+"The file may not be on this device yet." = "Puede que el archivo aún no esté en este dispositivo.";
+"Photo" = "Foto";
+"Video" = "Vídeo";
 
 /* Tables */
 "Row" = "Fila";
@@ -103,3 +110,7 @@
 /* Code */
 "Plain text" = "Texto sin formato";
 "Changes the language" = "Cambia el lenguaje";
+"Copy photo" = "Copiar foto";
+"Copy video" = "Copiar vídeo";
+"Copied" = "Copiado";
+"Couldn’t copy" = "No se pudo copiar";

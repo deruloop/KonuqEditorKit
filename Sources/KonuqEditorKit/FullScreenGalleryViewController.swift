@@ -5,10 +5,14 @@ struct FullScreenGalleryItem {
 	var reference: String
 	/// Plain text: markdown markers already stripped.
 	var caption: String
+
+	fileprivate var exported: NoteMediaExport.Item { .init(reference: reference, caption: caption) }
 }
 
 /// The photos of one carousel, full screen on black. Swiping sideways moves to the next
 /// photo, each shown with its caption at the bottom; a tap or a downward drag closes it.
+/// The button in the corner saves the photo, and so does the menu of a hold or a right click.
+/// On iPhone and iPad a photo can also be dragged from here to another app.
 final class FullScreenGalleryViewController: UIViewController, UIScrollViewDelegate, UIGestureRecognizerDelegate {
 	private let items: [FullScreenGalleryItem]
 	private let startIndex: Int
@@ -16,6 +20,7 @@ final class FullScreenGalleryViewController: UIViewController, UIScrollViewDeleg
 
 	private let pager = UIScrollView()
 	private let pageControl = UIPageControl()
+	private lazy var saveButton = MediaSaveButton(items.first.map(\.exported)) { [weak self] in self?.save() }
 	private var pages: [Page] = []
 	private var loaded: Set<Int> = []
 	private var didScrollToStart = false
@@ -115,6 +120,21 @@ final class FullScreenGalleryViewController: UIViewController, UIScrollViewDeleg
 			pageControl.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -4),
 		])
 
+		view.addSubview(saveButton)
+		NSLayoutConstraint.activate([
+			saveButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
+			saveButton.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+		])
+
+		pager.addInteraction(UIContextMenuInteraction(delegate: self))
+		// Not on a Mac: there the system starts the drag of an iPad app and never ends it, which
+		// leaves the photo floating over the screen and blocks every other app until this one quits.
+		if !isMacRuntimeHost() {
+			let drag = UIDragInteraction(delegate: self)
+			drag.isEnabled = true
+			pager.addInteraction(drag)
+		}
+
 		let tap = UITapGestureRecognizer(target: self, action: #selector(didTapToDismiss))
 		view.addGestureRecognizer(tap)
 
@@ -190,6 +210,7 @@ final class FullScreenGalleryViewController: UIViewController, UIScrollViewDeleg
 			pager.transform = CGAffineTransform(translationX: 0, y: y).scaledBy(x: scale, y: scale)
 			view.backgroundColor = UIColor.black.withAlphaComponent(1 - progress)
 			pageControl.alpha = 1 - progress
+			saveButton.alpha = 1 - progress
 		case .ended, .cancelled:
 			guard isDismissingInteractively else { return }
 			isDismissingInteractively = false
@@ -208,11 +229,37 @@ final class FullScreenGalleryViewController: UIViewController, UIScrollViewDeleg
 					self.pager.transform = .identity
 					self.view.backgroundColor = .black
 					self.pageControl.alpha = 1
+					self.saveButton.alpha = 1
 				}
 			}
 		default:
 			break
 		}
+	}
+
+	// MARK: Taking the photo elsewhere
+
+	private func save() {
+		guard items.indices.contains(currentIndex) else { return }
+		NoteMediaExport.save(items[currentIndex].exported, from: self)
+	}
+
+	private func copyPhoto() {
+		guard items.indices.contains(currentIndex) else { return }
+		NoteMediaExport.copy(items[currentIndex].exported, from: self)
+	}
+
+	/// Only the photo, without the black around it.
+	private var photoShape: (view: UIView, parameters: UIPreviewParameters)? {
+		guard pages.indices.contains(currentIndex) else { return nil }
+		let view = pages[currentIndex].imageView
+		guard let size = view.image?.size, size.width > 0, size.height > 0, view.bounds.width > 0 else { return nil }
+		let scale = min(view.bounds.width / size.width, view.bounds.height / size.height)
+		let shown = CGSize(width: size.width * scale, height: size.height * scale)
+		let parameters = UIPreviewParameters()
+		parameters.backgroundColor = .clear
+		parameters.visiblePath = UIBezierPath(roundedRect: CGRect(x: view.bounds.midX - shown.width / 2, y: view.bounds.midY - shown.height / 2, width: shown.width, height: shown.height), cornerRadius: 8)
+		return (view, parameters)
 	}
 
 	/// One photo on black with its caption pinned near the bottom.
@@ -262,5 +309,33 @@ final class FullScreenGalleryViewController: UIViewController, UIScrollViewDeleg
 			caption.text = text
 			captionBackground.isHidden = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 		}
+	}
+}
+
+extension FullScreenGalleryViewController: UIContextMenuInteractionDelegate, UIDragInteractionDelegate {
+	func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+		UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+			UIMenu(children: [
+				UIAction(title: L.t("Save photo"), image: UIImage(systemName: "square.and.arrow.down")) { _ in self?.save() },
+				UIAction(title: L.t("Copy photo"), image: UIImage(systemName: "photo.on.rectangle")) { _ in self?.copyPhoto() }
+			])
+		}
+	}
+
+	func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier identifier: NSCopying) -> UITargetedPreview? {
+		photoShape.map { UITargetedPreview(view: $0.view, parameters: $0.parameters) }
+	}
+
+	func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: UIDragSession) -> [UIDragItem] {
+		guard items.indices.contains(currentIndex) else { return [] }
+		return NoteMediaExport.dragItem(for: items[currentIndex].exported).map { [$0] } ?? []
+	}
+
+	func dragInteraction(_ interaction: UIDragInteraction, previewForLifting item: UIDragItem, session: UIDragSession) -> UITargetedDragPreview? {
+		guard let shape = photoShape else { return nil }
+		let parameters = UIDragPreviewParameters()
+		parameters.backgroundColor = .clear
+		parameters.visiblePath = shape.parameters.visiblePath
+		return UITargetedDragPreview(view: shape.view, parameters: parameters)
 	}
 }

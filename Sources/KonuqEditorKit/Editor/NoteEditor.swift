@@ -75,6 +75,7 @@ public final class NoteEditorModel: ObservableObject {
 
 	/// Puts the caret at the end of the first line, where a title goes, or of the note.
 	public func focus(atEnd: Bool = false) { textView.focus(atEnd: atEnd) }
+	/// Closes the keyboard, if this note has it.
 	public func endEditing() { textView.closeKeyboard() }
 
 	/// Writes markdown at the caret, or at the end of a note that was never touched.
@@ -92,6 +93,12 @@ public final class NoteEditorModel: ObservableObject {
 	public func scrollToNextParagraph() { textView.scrollToParagraph(forward: true) }
 	/// Scrolls back to where the paragraph at the top of the note begins, or the one before it.
 	public func scrollToPreviousParagraph() { textView.scrollToParagraph(forward: false) }
+	/// Scrolls to the next title below the top of the note, of any level, or to the end where
+	/// there is none.
+	public func scrollToNextHeading() { textView.scrollToParagraph(forward: true, headings: true) }
+	/// Scrolls back to the title of the part at the top of the note, or the one before it, or to
+	/// the start where there is none.
+	public func scrollToPreviousHeading() { textView.scrollToParagraph(forward: false, headings: true) }
 
 	/// Whether the bar that shows how far the note is scrolled, and that can be dragged, appears.
 	/// True by default.
