@@ -84,6 +84,13 @@
 "Move photo left" = "写真を左へ移動";
 "Move photo right" = "写真を右へ移動";
 "Add a caption" = "キャプションを追加";
+"Save photo" = "写真を保存";
+"Save video" = "ビデオを保存";
+"Saved to Photos" = "“写真”に保存しました";
+"Couldn’t save" = "保存できませんでした";
+"The file may not be on this device yet." = "ファイルがまだこのデバイスにない可能性があります。";
+"Photo" = "写真";
+"Video" = "ビデオ";
 
 /* Tables */
 "Row" = "行";
@@ -103,3 +110,7 @@
 /* Code */
 "Plain text" = "プレーンテキスト";
 "Changes the language" = "言語を変更します";
+"Copy photo" = "写真をコピー";
+"Copy video" = "ビデオをコピー";
+"Copied" = "コピーしました";
+"Couldn’t copy" = "コピーできませんでした";

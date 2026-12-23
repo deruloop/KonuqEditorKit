@@ -84,6 +84,13 @@
 "Move photo left" = "Przenieś zdjęcie w lewo";
 "Move photo right" = "Przenieś zdjęcie w prawo";
 "Add a caption" = "Dodaj podpis";
+"Save photo" = "Zachowaj zdjęcie";
+"Save video" = "Zachowaj wideo";
+"Saved to Photos" = "Zachowano w Zdjęciach";
+"Couldn’t save" = "Nie udało się zachować";
+"The file may not be on this device yet." = "Pliku może jeszcze nie być na tym urządzeniu.";
+"Photo" = "Zdjęcie";
+"Video" = "Wideo";
 
 /* Tables */
 "Row" = "Wiersz";
@@ -103,3 +110,7 @@
 /* Code */
 "Plain text" = "Zwykły tekst";
 "Changes the language" = "Zmienia język";
+"Copy photo" = "Kopiuj zdjęcie";
+"Copy video" = "Kopiuj wideo";
+"Copied" = "Skopiowano";
+"Couldn’t copy" = "Nie udało się skopiować";

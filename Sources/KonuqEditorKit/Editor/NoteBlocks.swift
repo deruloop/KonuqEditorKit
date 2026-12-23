@@ -190,8 +190,18 @@ extension NoteTextView {
 		NoteStyler.style(text, in: NSRange(location: 0, length: text.length))
 	}
 
+	/// The blocks a move takes: the selected ones, or every block the text selection touches.
+	private var movedRange: NSRange {
+		if let blocks { return blocks }
+		let selection = selectedRange
+		let first = blockRange(at: selection.location)
+		guard selection.length > 0 else { return first }
+		return NSUnionRange(first, blockRange(at: max(selection.location, NSMaxRange(selection) - 1)))
+	}
+
 	func moveBlocks(by direction: Int) {
-		let range = actedOn
+		let range = movedRange
+		let selection = selectedRange
 		let destination: Int
 		if direction < 0 {
 			guard range.location > 0 else { return }
@@ -208,7 +218,10 @@ extension NoteTextView {
 		let wasSelected = blocks != nil
 		leaveBlocks()
 		let moved = move(range, to: destination)
-		if wasSelected { selectBlocks(moved) }
+		if wasSelected { selectBlocks(moved) } else if moved.location != range.location {
+			// The text that was selected stays selected where it went.
+			selectedRange = NSRange(location: selection.location + moved.location - range.location, length: selection.length)
+		}
 		layoutIfNeeded()
 		if let frame = frame(of: moved) { reveal(frame.insetBy(dx: 0, dy: -24), animated: true) }
 	}
@@ -266,6 +279,11 @@ extension NoteTextView {
 		var commands: [NoteCommand] = []
 		if let photos = object(in: paragraphRange(at: range.location))?.view as? PhotoView, range.length == 2 {
 			let index = photos.pressed ?? photos.front, count = photos.attachment.items.count
+			if photos.attachment.items.indices.contains(index) {
+				let item = photos.attachment.items[index]
+				commands.append(NoteCommand(title: NoteMediaExport.saveTitle(item), image: "square.and.arrow.down", words: "download export") { note in note.presenter.map { NoteMediaExport.save(item, from: $0) } })
+				commands.append(NoteCommand(title: NoteMediaExport.copyTitle(item), image: "photo.on.rectangle", words: "clipboard") { note in note.presenter.map { NoteMediaExport.copy(item, from: $0) } })
+			}
 			commands.append(NoteCommand(title: "Add photos", image: "photo.badge.plus", words: "image") { _ in photos.onAdd?() })
 			if count > 1 {
 				if index > 0 { commands.append(NoteCommand(title: "Move photo left", image: "arrow.left") { _ in photos.move(index, by: -1) }) }
@@ -277,8 +295,8 @@ extension NoteTextView {
 			NoteCommand(title: "Duplicate", image: "plus.square.on.square", words: "copy", hint: "⌘D") { $0.duplicateBlocks() },
 			NoteCommand(title: "Copy", image: "doc.on.doc", hint: "⌘C") { $0.copy(nil) },
 			NoteCommand(title: "Copy as Markdown", image: "number", words: "source", hint: "⇧⌘C") { $0.copy(as: .markdown) },
-			NoteCommand(title: "Move up", image: "arrow.up", hint: "⇧⌘↑") { $0.moveBlocks(by: -1) },
-			NoteCommand(title: "Move down", image: "arrow.down", hint: "⇧⌘↓") { $0.moveBlocks(by: 1) },
+			NoteCommand(title: "Move up", image: "arrow.up", hint: "⌥⌘↑") { $0.moveBlocks(by: -1) },
+			NoteCommand(title: "Move down", image: "arrow.down", hint: "⌥⌘↓") { $0.moveBlocks(by: 1) },
 			NoteCommand(title: "Delete", image: "trash", words: "remove", hint: "⌫", isDestructive: true) { $0.deleteBlocks() }
 		]
 		if onSendBlocks != nil {
@@ -294,6 +312,24 @@ extension NoteTextView {
 		if usesPointer { becomeFirstResponder() }
 		if blocks.map({ NSLocationInRange(location, $0) }) != true { selectBlocks(blockRange(at: location)) }
 		openMenu(blockCommands(for: blocks ?? blockRange(at: location)))
+	}
+
+	/// The same commands as a system menu, for a right click on one of the photos.
+	func contextMenu(for photos: PhotoView, at index: Int) -> UIMenu? {
+		guard let location = location(of: photos.attachment) else { return nil }
+		closeMenu()
+		leaveBlocks()
+		let range = blockRange(at: location)
+		photos.pressed = index
+		defer { photos.pressed = nil }
+		return UIMenu(children: blockCommands(for: range).map { command in
+			UIAction(title: command.label, image: UIImage(systemName: command.image), attributes: command.isDestructive ? .destructive : []) { [weak self, weak photos] _ in
+				// The commands act on the block that is selected, wherever it is by now.
+				guard let self, let photos, let location = self.location(of: photos.attachment) else { return }
+				selectBlocks(blockRange(at: location))
+				run(command)
+			}
+		})
 	}
 
 	/// The languages of a code block, from its name at the top of the block.
@@ -713,6 +749,7 @@ extension NoteTextView {
 		var commands = [
 			command(UIKeyCommand.inputEscape, [], #selector(escape_)), command("d", .command, #selector(duplicate_)),
 			command("/", .command, #selector(blockMenu_)), command("\r", .shift, #selector(breakLine_)),
+			command(UIKeyCommand.inputUpArrow, [.command, .alternate], #selector(moveUp_)), command(UIKeyCommand.inputDownArrow, [.command, .alternate], #selector(moveDown_)),
 			command(UIKeyCommand.inputUpArrow, [.command, .shift], #selector(moveUp_)), command(UIKeyCommand.inputDownArrow, [.command, .shift], #selector(moveDown_))
 		]
 		if menu != nil || blocks != nil {
@@ -731,6 +768,14 @@ extension NoteTextView {
 
 	/// ⇧Return and ⇧arrows: the text system can take these before it looks at commands.
 	func handlesPress(_ key: UIKey) -> Bool {
+		// ⌥⌘arrows move the lines, before the text system moves the caret to the start or the end.
+		if key.modifierFlags.intersection([.shift, .command, .alternate, .control]) == [.command, .alternate], markedTextRange == nil, menu == nil {
+			switch key.keyCode {
+			case .keyboardUpArrow: moveUp_(); return true
+			case .keyboardDownArrow: moveDown_(); return true
+			default: break
+			}
+		}
 		guard key.modifierFlags.intersection([.shift, .command, .alternate, .control]) == .shift, markedTextRange == nil else { return false }
 		switch key.keyCode {
 		case .keyboardReturnOrEnter, .keypadEnter:

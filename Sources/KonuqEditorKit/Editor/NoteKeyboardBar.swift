@@ -3,6 +3,9 @@ import UIKit
 /// The bar over the on-screen keyboard. While a tag is typed, the tags that match take the
 /// place of its buttons. In a table cell or a caption only the buttons at the end are left.
 ///
+/// The keyboard is as wide as the screen, the note may not be: the bar floats over the note
+/// alone, and what stands beside the note stays clear and can be touched.
+///
 /// The line break always stays in view, over the Return key: an app is never told that Shift
 /// is down on the on-screen keyboard, so there ⇧Return arrives as a plain Return.
 final class NoteKeyboardBar: UIInputView {
@@ -31,7 +34,9 @@ final class NoteKeyboardBar: UIInputView {
 		Item(id: "note", image: "drop", label: "Link to note", isShown: { $0.onLinkToNote != nil }) { $0.onLinkToNote?() }
 	]
 
+	private static let height: CGFloat = 56
 	private weak var note: NoteTextView?
+	private let surface = UIView()
 	private let buttons = UIStackView()
 	private let buttonScroll = UIScrollView()
 	private let tags = UIStackView()
@@ -42,16 +47,23 @@ final class NoteKeyboardBar: UIInputView {
 
 	init(_ note: NoteTextView) {
 		self.note = note
-		super.init(frame: CGRect(x: 0, y: 0, width: 0, height: 48), inputViewStyle: .keyboard)
+		super.init(frame: CGRect(x: 0, y: 0, width: 0, height: Self.height), inputViewStyle: .default)
 		autoresizingMask = .flexibleWidth
 		accessibilityIdentifier = "note.bar"
+		surface.backgroundColor = KonuqEditor.theme.background
+		surface.layer.borderWidth = 1
+		surface.layer.shadowColor = UIColor.black.cgColor
+		surface.layer.shadowOpacity = 0.1
+		surface.layer.shadowRadius = 8
+		surface.layer.shadowOffset = CGSize(width: 0, height: 2)
+		addSubview(surface)
 		for (scroll, stack) in [(buttonScroll, buttons), (tagScroll, tags)] {
 			scroll.showsHorizontalScrollIndicator = false
 			scroll.alwaysBounceHorizontal = true
-			scroll.contentInset = UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
+			scroll.contentInset = UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 8)
 			stack.alignment = .center
 			scroll.addSubview(stack)
-			addSubview(scroll)
+			surface.addSubview(scroll)
 		}
 		tags.spacing = 8
 		tagScroll.isHidden = true
@@ -68,10 +80,10 @@ final class NoteKeyboardBar: UIInputView {
 		lineBreak.tintColor = .white
 		lineBreak.layer.borderWidth = 1.5
 		lineBreak.addAction(UIAction { [weak self] _ in self?.note?.breakLineAtCaret() }, for: .touchUpInside)
-		addSubview(lineBreak)
+		surface.addSubview(lineBreak)
 		Self.style(close, "keyboard.chevron.compact.down", L.t("Hide keyboard"), "note.bar.close")
 		close.addAction(UIAction { [weak self] _ in self?.note?.closeKeyboard() }, for: .touchUpInside)
-		addSubview(close)
+		surface.addSubview(close)
 		refresh()
 	}
 
@@ -107,23 +119,41 @@ final class NoteKeyboardBar: UIInputView {
 		button.accessibilityIdentifier = id
 	}
 
-	override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: 48) }
+	override var intrinsicContentSize: CGSize { CGSize(width: UIView.noIntrinsicMetric, height: Self.height) }
 
 	override func layoutSubviews() {
 		super.layoutSubviews()
-		let area = bounds.inset(by: UIEdgeInsets(top: 0, left: safeAreaInsets.left, bottom: 0, right: safeAreaInsets.right))
-		close.frame = CGRect(x: area.maxX - 54, y: 0, width: 50, height: 48)
+		var area = bounds.inset(by: UIEdgeInsets(top: 0, left: safeAreaInsets.left, bottom: 0, right: safeAreaInsets.right))
+		if let span = noteSpan {
+			let left = max(area.minX, span.lowerBound), right = min(area.maxX, span.upperBound)
+			if right - left > 200 { area.origin.x = left; area.size.width = right - left }
+		}
+		surface.frame = CGRect(x: area.minX + 8, y: 2, width: area.width - 16, height: 48)
+		surface.layer.cornerRadius = 24
+		surface.layer.shadowPath = UIBezierPath(roundedRect: surface.bounds, cornerRadius: 24).cgPath
+		close.frame = CGRect(x: surface.bounds.maxX - 56, y: 0, width: 50, height: 48)
 		lineBreak.frame = CGRect(x: close.frame.minX - 56, y: 6, width: 54, height: 36)
 		for (scroll, stack) in [(buttonScroll, buttons), (tagScroll, tags)] {
-			scroll.frame = CGRect(x: area.minX, y: 0, width: lineBreak.frame.minX - 8 - area.minX, height: 48)
+			scroll.frame = CGRect(x: 8, y: 0, width: lineBreak.frame.minX - 16, height: 48)
 			let width = stack.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize).width
 			stack.frame = CGRect(x: 0, y: 0, width: width, height: 48)
 			scroll.contentSize = stack.bounds.size
 		}
 	}
 
+	/// Where the note is across the screen, in the bar's own measure.
+	private var noteSpan: ClosedRange<CGFloat>? {
+		guard let note, let from = note.window, let to = window else { return nil }
+		let frame = convert(to.convert(from.convert(note.convert(note.bounds, to: nil), to: from.screen.coordinateSpace), from: to.screen.coordinateSpace), from: nil)
+		return frame.minX...max(frame.minX, frame.maxX)
+	}
+
+	/// Beside the bar the touch is for what is under it.
+	override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { surface.frame.contains(point) }
+
 	func refresh() {
 		guard let note else { return }
+		surface.layer.borderColor = KonuqEditor.theme.primaryText.resolvedColor(with: traitCollection).withAlphaComponent(0.1).cgColor
 		lineBreak.layer.borderColor = KonuqEditor.theme.primaryText.resolvedColor(with: traitCollection).withAlphaComponent(0.35).cgColor
 		let isInObject = note.focusedObject != nil
 		for (button, item) in zip(buttons.arrangedSubviews, Self.items) {

@@ -84,6 +84,13 @@
 "Move photo left" = "Move photo left";
 "Move photo right" = "Move photo right";
 "Add a caption" = "Add a caption";
+"Save photo" = "Save photo";
+"Save video" = "Save video";
+"Saved to Photos" = "Saved to Photos";
+"Couldn’t save" = "Couldn’t save";
+"The file may not be on this device yet." = "The file may not be on this device yet.";
+"Photo" = "Photo";
+"Video" = "Video";
 
 /* Tables */
 "Row" = "Row";
@@ -103,3 +110,7 @@
 /* Code */
 "Plain text" = "Plain text";
 "Changes the language" = "Changes the language";
+"Copy photo" = "Copy photo";
+"Copy video" = "Copy video";
+"Copied" = "Copied";
+"Couldn’t copy" = "Couldn’t copy";
