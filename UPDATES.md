@@ -2,6 +2,10 @@
 
 What changed in the editor, month by month, as people see it in Konuq (and in Packd's Trip Journal). Feeds the Konuq section of the Updates page on deruloop.github.io. How to write entries: `~/Desktop/AI Guide/app-updates.md`.
 
+## 2027-01
+
+- **The bar over the keyboard.** The # button comes first, so a tag starts with one tap. The line break is a plain ⏎ among the other buttons and scrolls with them, instead of a green button fixed above Return. In a table cell it's the only one shown, next to the button that hides the keyboard.
+
 ## 2026-12
 
 - **A new editor.** A note is now one continuous text. Selecting, copying and deleting run across titles, lists, photos and tables, the caret moves through all of it, and the page holds still while typing.

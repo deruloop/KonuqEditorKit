@@ -21,7 +21,7 @@ final class PrototypeUITests: XCTestCase {
 		XCTAssertTrue(button.waitForExistence(timeout: 5), name)
 		var last = CGRect.null
 		for _ in 0..<20 where last != button.frame { last = button.frame; usleep(250_000) }
-		let close = app.buttons[name == "break" || name == "close" ? "note.bar.close" : "note.bar.break"].frame
+		let close = app.buttons["note.bar.close"].frame
 		for _ in 0..<4 where button.frame.isEmpty || button.frame.midX > close.minX || button.frame.midX < 10 {
 			let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: close.minX - 30, dy: close.midY))
 			from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: -200, dy: 0)))
@@ -427,11 +427,44 @@ final class PrototypeUITests: XCTestCase {
 		XCTAssertTrue(saved().contains("!<br>more"), saved())
 	}
 
-	func test_barInATableCellOnlyClosesTheKeyboard() {
+	func test_tagIsTheFirstButtonOfTheBar() {
+		launch("--empty")
+		text.tap()
+		XCTAssertTrue(app.buttons["note.bar.tag"].waitForExistence(timeout: 5))
+		sleep(1)
+		XCTAssertLessThan(app.buttons["note.bar.tag"].frame.maxX, app.buttons["note.bar.add"].frame.minX + 1)
+		// The bar scrolls to the line break, which breaks more than once in a row.
+		text.typeText("one")
+		bar("break")
+		bar("break")
+		shot("bar-scrolled")
+		text.typeText("two")
+		XCTAssertEqual(text.value as? String, "one\u{2028}\u{2028}two\n")
+	}
+
+	/// A bar scrolled far to the right still shows the line break in a cell.
+	func test_lineBreakInACellAfterScrollingTheBar() {
+		launch("--table")
+		text.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.02)).tap()
+		let close = app.buttons["note.bar.close"]
+		XCTAssertTrue(close.waitForExistence(timeout: 5))
+		sleep(1)
+		let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: close.frame.minX - 30, dy: close.frame.midY))
+		for _ in 0..<2 { from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: -250, dy: 0))); usleep(500_000) }
+		shot("bar-end")
+		app.textViews["note.table.cell.1.0"].tap()
+		sleep(1)
+		shot("bar-cell")
+		XCTAssertTrue(app.buttons["note.bar.break"].isHittable)
+		XCTAssertFalse(app.buttons["note.bar.link"].isHittable)
+	}
+
+	func test_barInATableCellBreaksLinesAndClosesTheKeyboard() {
 		launch("--table")
 		app.textViews["note.table.cell.1.0"].tap()
 		XCTAssertTrue(app.buttons["note.bar.close"].waitForExistence(timeout: 5))
 		XCTAssertFalse(app.buttons["note.bar.add"].isHittable)
+		XCTAssertTrue(app.buttons["note.bar.break"].isHittable)
 		shot("table-bar")
 		app.buttons["note.bar.close"].tap()
 		sleep(1)

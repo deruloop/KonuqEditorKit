@@ -11,7 +11,7 @@ The note editor behind [Konuq](https://apps.apple.com/app/konuq/id6766824990), a
 ## Features
 
 - Text, titles, headings, bullet, numbered and checkbox lists that nest, quotes, code, tables, photo carousels, videos and dividers, all in one text that selects and copies across blocks
-- A menu on `/` with every block, a handle beside each block to move it or open its menu, and block selection with Esc, as in Notion. Shift Return starts a new line in the same block; on the iPhone, where apps are not told about Shift, the ⇧⏎ button over the keyboard does
+- A menu on `/` with every block, a handle beside each block to move it or open its menu, and block selection with Esc, as in Notion. Shift Return starts a new line in the same block; on the iPhone, where apps are not told about Shift, the ⏎ button in the bar over the keyboard does
 - Markdown while typing: `# `, `- `, `1. `, `[] `, `> `, ```` ``` ````, `---`, `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``
 - A bar over the keyboard on iPhone and iPad, and shortcuts for a hardware keyboard
 - Tables with handles to add, move, duplicate and remove rows and columns
